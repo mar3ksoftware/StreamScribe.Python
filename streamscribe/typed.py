@@ -13,6 +13,7 @@ from .types import ConverterContext, UnionValue
 
 @dataclass
 class TypedEnv:
+    """Defaults a member inherits when it does not specify its own: byte order and length prefix."""
     endian: str
     prefix: str
 
@@ -39,6 +40,7 @@ def _resolve_converter(t, field):
 
 
 def write_typed(writer, t, value, env, ctx, owner, field, hooks):
+    """Write one typed value (scalar, string, bytes, array, model, union, or custom-converted) according to its type options."""
     endian = t.endian or env.endian
     label = f"member '{field.name}'" if field is not None else "element"
 
@@ -126,6 +128,7 @@ def _write_framed_payload(writer, payload, t, env, endian, owner, field, label):
 
 
 def read_typed(reader, t, env, ctx, owner, field, hooks):
+    """Read one typed value written by `write_typed`."""
     from .types import CodecContext
 
     endian = t.endian or env.endian

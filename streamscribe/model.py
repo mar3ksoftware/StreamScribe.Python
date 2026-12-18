@@ -24,10 +24,12 @@ from .writer import WireWriter
 
 
 def sort_fields(fields):
+    """Fields in wire order: by `order`, then bit offset."""
     return sorted(fields, key=lambda f: (f.order, f.bit_offset or 0))
 
 
 def group_fields(fields):
+    """Group consecutive same-order bit fields (every other field is its own group)."""
     groups = []
     for field in fields:
         if groups and groups[-1][0].order == field.order and field.bit_width is not None:
@@ -147,6 +149,7 @@ def _write_field(writer, field, value, model, ctx):
 
 
 def write_model(writer, model, value, ctx):
+    """Write a whole model value to a writer (depth-checked against the codec context). Most callers want `serialize` or `write_object`."""
     if ctx.depth > ctx.options.max_depth:
         raise ScribeFormatError(
             f"Model '{model.name}' exceeds the maximum nesting depth of {ctx.options.max_depth}."
@@ -181,6 +184,7 @@ def serialized_size(model, value, options=None):
 
 
 def read_model(reader, model, ctx):
+    """Read a whole model value from a reader (depth-checked). Most callers want `deserialize` or `read_object`."""
     if ctx.depth > ctx.options.max_depth:
         raise ScribeFormatError(
             f"Model '{model.name}' exceeds the maximum nesting depth of {ctx.options.max_depth}."
@@ -255,9 +259,11 @@ def read_object(reader, model, options=None):
 
 class _ModelHooks(ModelHooks):
     def write_model(self, writer, model, value, ctx):
+        """ModelHooks bridge delegating to the module-level `write_model`."""
         write_model(writer, model, value, ctx)
 
     def read_model(self, reader, model, ctx):
+        """ModelHooks bridge delegating to the module-level `read_model`."""
         return read_model(reader, model, ctx)
 
 

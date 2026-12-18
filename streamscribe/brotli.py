@@ -20,9 +20,11 @@ class BrotliCodec:
     """
 
     def compress(self, data):  # pragma: no cover - interface
+        """Compress the data and return the Brotli bytes."""
         raise NotImplementedError
 
     def decompress(self, data, max_output_length):  # pragma: no cover - interface
+        """Decompress the data, raising when the output would exceed `max_output_length` bytes."""
         raise NotImplementedError
 
 
@@ -31,9 +33,11 @@ class _PackageBrotliCodec(BrotliCodec):
         self._module = module
 
     def compress(self, data):
+        """Compress the data and return the Brotli bytes."""
         return self._module.compress(bytes(data))
 
     def decompress(self, data, max_output_length):
+        """Decompress the data, raising when the output would exceed `max_output_length` bytes."""
         out = self._module.decompress(bytes(data))
         if len(out) > max_output_length:
             raise ScribeFormatError(
@@ -82,6 +86,7 @@ class _BrotliConverter(Converter):
         return self._codec if self._codec is not None else _default_codec()
 
     def write(self, writer, value, ctx=None):
+        """Compress the payload and write its VarUInt32 length followed by the compressed bytes."""
         if value is None:
             payload = b""
         elif isinstance(value, (bytes, bytearray, memoryview)):
@@ -94,6 +99,7 @@ class _BrotliConverter(Converter):
             writer.write_bytes(compressed)
 
     def read(self, reader, ctx=None):
+        """Read, cap-check and decompress one Brotli payload."""
         length = reader.read_var_uint32()
         if length > self._max:
             raise ScribeFormatError(

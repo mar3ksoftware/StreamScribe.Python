@@ -91,9 +91,11 @@ class Converter:
     name: Optional[str] = None
 
     def write(self, writer, value, ctx):  # pragma: no cover - interface
+        """Serialize a member value (owns the member's bytes completely). Subclasses implement this."""
         raise NotImplementedError
 
     def read(self, reader, ctx):  # pragma: no cover - interface
+        """Deserialize a member value previously written by `write`. Subclasses implement this."""
         raise NotImplementedError
 
 
@@ -205,9 +207,11 @@ class ModelHooks:
     """Hooks the typed-value codec uses for nested models, supplied by the model engine."""
 
     def write_model(self, writer, model, value, ctx):  # pragma: no cover - interface
+        """Write a nested model value. Supplied by the model engine; subclasses implement this."""
         raise NotImplementedError
 
     def read_model(self, reader, model, ctx):  # pragma: no cover - interface
+        """Read a nested model value. Supplied by the model engine; subclasses implement this."""
         raise NotImplementedError
 
 
@@ -258,6 +262,7 @@ def _snake_keys(d):
 
 
 def enum_from_dict(d):
+    """Build an `EnumDef` from a dict with camelCase or snake_case keys."""
     d = _snake_keys(d)
     return EnumDef(
         underlying=d.get("underlying", "int32"),
@@ -267,6 +272,7 @@ def enum_from_dict(d):
 
 
 def type_options_from_dict(d):
+    """Build `TypeOptions` from a dict, recursing into a nested element dict."""
     d = _snake_keys(d)
     kwargs = {k: v for k, v in d.items() if k in _TYPE_OPTION_KEYS}
     element = kwargs.get("element")
@@ -278,6 +284,7 @@ def type_options_from_dict(d):
 
 
 def field_from_dict(d):
+    """Build a `FieldDef` from a dict (passthrough when already a `FieldDef`)."""
     if isinstance(d, FieldDef):
         return d
     d = _snake_keys(d)
@@ -308,6 +315,7 @@ def field_from_dict(d):
 
 
 def model_from_dict(d):
+    """Build a `ModelDef` from a dict (passthrough when already a `ModelDef`)."""
     if isinstance(d, ModelDef):
         return d
     d = _snake_keys(d)
@@ -320,6 +328,7 @@ def model_from_dict(d):
 
 
 def union_from_dict(d):
+    """Build a `UnionDef` from a dict (passthrough when already a `UnionDef`)."""
     if isinstance(d, UnionDef):
         return d
     d = _snake_keys(d)

@@ -70,6 +70,7 @@ from .errors import (
 )
 from .float16 import float16_from_bits, float16_to_bits
 from .framing import (
+    FramingOptions,
     TaggedOptions,
     read_message_async,
     read_message_frame_async,
@@ -139,7 +140,7 @@ from .types import (
 from .unions import deserialize_union, serialize_union
 from .writer import WireWriter
 
-__version__ = "3.0.0"
+__version__ = "3.1.0"
 
 __all__ = [
     # errors & options
@@ -181,7 +182,7 @@ __all__ = [
     "IMutableStream", "IImmutableStream", "IStreamBuilder",
     "create_mutable_stream", "create_immutable_stream", "create_stream_builder",
     # framing
-    "TaggedOptions",
+    "FramingOptions", "TaggedOptions",
     "write_message_frame", "read_message_frames",
     "write_tagged", "read_tagged",
     "write_message_frame_async", "write_message_async",

@@ -8,6 +8,7 @@ from .types import ScribeOptions
 
 @dataclass
 class ResolvedOptions:
+    """Effective serializer limits with the .NET defaults applied."""
     max_array_length: int = DEFAULT_MAX_ARRAY_LENGTH
     max_depth: int = DEFAULT_MAX_DEPTH
 

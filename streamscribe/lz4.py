@@ -165,6 +165,7 @@ class _Lz4Converter(Converter):
         return length
 
     def write(self, writer, value, ctx=None):
+        """Write VarUInt32 original length, VarUInt32 compressed length, then the LZ4 block (an empty payload writes two zero lengths)."""
         payload = b"" if value is None else bytes(value)
         self._check(len(payload), "original length")
         if len(payload) == 0:
@@ -177,6 +178,7 @@ class _Lz4Converter(Converter):
         writer.write_bytes(compressed)
 
     def read(self, reader, ctx=None):
+        """Read and decode an LZ4 payload written by `write`."""
         original_length = self._check(reader.read_var_uint32(), "original length")
         compressed_length = self._check(reader.read_var_uint32(), "compressed length")
         if original_length == 0 and compressed_length == 0:

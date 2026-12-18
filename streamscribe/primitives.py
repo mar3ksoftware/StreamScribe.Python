@@ -34,12 +34,14 @@ def get_member(obj, name):
 
 
 def to_number_value(value, label):
+    """Coerce a numeric (int/float) value, rejecting bool and non-numbers with `ScribeFormatError`."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ScribeFormatError(f"{label} expects a number value, got {type(value).__name__}.")
     return value
 
 
 def to_big_value(value, label):
+    """Coerce a numeric value to int when integral (non-integral floats pass through for the writer's precise integer check)."""
     if isinstance(value, bool):
         raise ScribeFormatError(f"{label} expects a number value, got bool.")
     if isinstance(value, int):
@@ -55,14 +57,17 @@ _SIGNED_SCALARS = frozenset({"sbyte", "int16", "int32", "int64"})
 
 
 def is_signed_scalar(type_name):
+    """Whether a scalar type name is a signed integer kind."""
     return type_name in _SIGNED_SCALARS
 
 
 def is_integral_scalar(type_name):
+    """Whether a scalar type name is an integral kind (the only kinds that accept an integer format)."""
     return type_name in ("byte", "sbyte", "int16", "uint16", "int32", "uint32", "int64", "uint64")
 
 
 def underlying_of(t):
+    """The scalar kind a type encodes as (the enum underlying kind for enums)."""
     return t.enum_type.underlying if t.type == "enum" and t.enum_type is not None else t.type
 
 
@@ -102,6 +107,7 @@ def _ticks_from_datetime(value):
 
 
 def write_primitive(writer, t, value, endian):
+    """Write one scalar (or formatted-integer) value according to its type options."""
     scalar = underlying_of(t)
     fmt = t.format or "default"
     label = f"member of type {scalar}"
@@ -177,6 +183,7 @@ def write_primitive(writer, t, value, endian):
 
 
 def read_primitive(reader, t, endian):
+    """Read one scalar (or formatted-integer) value written by `write_primitive`."""
     scalar = underlying_of(t)
     fmt = t.format or "default"
 
@@ -240,6 +247,7 @@ def read_primitive(reader, t, endian):
 
 
 def default_value_for(t):
+    """The CLR-style default for a member type, used for absent when-gated and trailing optional members."""
     if t.type == "bool":
         return False
     if t.type in ("byte", "sbyte", "int16", "uint16", "int32", "uint32",
@@ -268,6 +276,7 @@ def default_value_for(t):
 
 
 def to_big_int_field(value, label):
+    """Coerce a bit-field value to int, raising `ScribeFormatError` for non-integers."""
     if isinstance(value, bool):
         raise ScribeFormatError(f"Bit field '{label}' expects an integer value, got {value!r}.")
     if isinstance(value, int):

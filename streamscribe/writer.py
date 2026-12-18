@@ -54,6 +54,7 @@ class WireWriter:
 
     @property
     def length(self):
+        """Total bytes written so far."""
         return self._total_length
 
     def bytes_so_far(self):
@@ -71,6 +72,7 @@ class WireWriter:
             self._total_length += len(data)
 
     def write_bytes(self, data):
+        """Write raw bytes."""
         self._push(bytes(data))
 
     def write_span(self, data):
@@ -103,6 +105,7 @@ class WireWriter:
             self._push(bytes([fill]) * count)
 
     def write_uint8(self, value):
+        """Write an unsigned 8-bit integer (byte)."""
         self._push(bytes([_check_int(value, 0, 0xFF, "byte")]))
 
     def write_int8(self, value):
@@ -111,46 +114,57 @@ class WireWriter:
         self._push(bytes([value & 0xFF]))
 
     def write_boolean(self, value):
+        """Write a boolean."""
         self.write_uint8(1 if value else 0)
 
     def write_int16(self, value, endian="little"):
+        """Write a signed 16-bit integer."""
         value = _check_int(value, -0x8000, 0x7FFF, "int16")
         self._push(struct.pack(_fmt(endian, "h"), value))
 
     def write_uint16(self, value, endian="little"):
+        """Write an unsigned 16-bit integer."""
         value = _check_int(value, 0, 0xFFFF, "uint16")
         self._push(struct.pack(_fmt(endian, "H"), value))
 
     def write_char_code_unit(self, value, endian="little"):
+        """Write a UTF-16 code unit (char)."""
         self.write_uint16(value & 0xFFFF, endian)
 
     def write_int32(self, value, endian="little"):
+        """Write a signed 32-bit integer."""
         value = _check_int(value, -0x80000000, 0x7FFFFFFF, "int32")
         self._push(struct.pack(_fmt(endian, "i"), value))
 
     def write_uint32(self, value, endian="little"):
+        """Write an unsigned 32-bit integer."""
         value = _check_int(value, 0, 0xFFFFFFFF, "uint32")
         self._push(struct.pack(_fmt(endian, "I"), value))
 
     def write_int64(self, value, endian="little"):
+        """Write a signed 64-bit integer."""
         v = _to_bigint(value, "int64")
         if v < -(1 << 63) or v > (1 << 63) - 1:
             raise ScribeFormatError(f"int64 value {v} is out of range.")
         self._push(v.to_bytes(8, "little" if _is_little(endian) else "big", signed=True))
 
     def write_uint64(self, value, endian="little"):
+        """Write an unsigned 64-bit integer."""
         v = _to_bigint(value, "uint64")
         if v < 0 or v > (1 << 64) - 1:
             raise ScribeFormatError(f"uint64 value {v} is out of range.")
         self._push(v.to_bytes(8, "little" if _is_little(endian) else "big"))
 
     def write_single(self, value, endian="little"):
+        """Write a 32-bit float."""
         self._push(struct.pack(_fmt(endian, "f"), float(value)))
 
     def write_double(self, value, endian="little"):
+        """Write a 64-bit float."""
         self._push(struct.pack(_fmt(endian, "d"), float(value)))
 
     def write_float16(self, value, endian="little"):
+        """Write a half-precision float."""
         self.write_uint16(float16_to_bits(float(value)), endian)
 
     def write_half(self, value, endian="little"):
@@ -158,21 +172,25 @@ class WireWriter:
         self.write_float16(value, endian)
 
     def write_uint24(self, value, endian="little"):
+        """Write an unsigned 24-bit integer."""
         value = _check_int(value, 0, 0xFFFFFF, "uint24")
         raw = value.to_bytes(3, "little" if _is_little(endian) else "big")
         self._push(raw)
 
     def write_int24(self, value, endian="little"):
+        """Write a signed 24-bit integer."""
         value = _check_int(value, -0x800000, 0x7FFFFF, "int24")
         self.write_uint24(value & 0xFFFFFF, endian)
 
     def write_uint48(self, value, endian="little"):
+        """Write an unsigned 48-bit integer."""
         v = _to_bigint(value, "uint48")
         if v < 0 or v > (1 << 48) - 1:
             raise ScribeFormatError(f"uint48 value {v} is out of range.")
         self._push(v.to_bytes(6, "little" if _is_little(endian) else "big"))
 
     def write_int48(self, value, endian="little"):
+        """Write a signed 48-bit integer."""
         v = _to_bigint(value, "int48")
         if v < -(1 << 47) or v > (1 << 47) - 1:
             raise ScribeFormatError(f"int48 value {v} is out of range.")
@@ -198,6 +216,7 @@ class WireWriter:
         self.write_var_uint32(value & 0xFFFFFFFF if isinstance(value, int) and not isinstance(value, bool) else _check_int(value, -0x80000000, 0xFFFFFFFF, "seven-bit"))
 
     def write_length_prefix(self, count, prefix, endian="little"):
+        """Write a length prefix."""
         if prefix == "none":
             return
         if prefix == "varUInt32":
@@ -215,9 +234,11 @@ class WireWriter:
         raise ScribeFormatError(f"Unknown length prefix '{prefix}'.")
 
     def write_guid(self, guid):
+        """Write a GUID."""
         self._push(guid_to_bytes(guid))
 
     def write_decimal(self, value, endian="little"):
+        """Write a decimal value."""
         for word in decimal_to_bits(value):
             self.write_int32(word, endian)
 
@@ -284,75 +305,99 @@ class WireWriter:
         self._write_string_prefixed(value, "u32", endian)
 
     def write_int16_big_endian(self, value):
+        """Write a signed 16-bit integer in big-endian byte order."""
         self.write_int16(value, "big")
 
     def write_int16_little_endian(self, value):
+        """Write a signed 16-bit integer in little-endian byte order."""
         self.write_int16(value, "little")
 
     def write_uint16_big_endian(self, value):
+        """Write an unsigned 16-bit integer in big-endian byte order."""
         self.write_uint16(value, "big")
 
     def write_uint16_little_endian(self, value):
+        """Write an unsigned 16-bit integer in little-endian byte order."""
         self.write_uint16(value, "little")
 
     def write_int32_big_endian(self, value):
+        """Write a signed 32-bit integer in big-endian byte order."""
         self.write_int32(value, "big")
 
     def write_int32_little_endian(self, value):
+        """Write a signed 32-bit integer in little-endian byte order."""
         self.write_int32(value, "little")
 
     def write_uint32_big_endian(self, value):
+        """Write an unsigned 32-bit integer in big-endian byte order."""
         self.write_uint32(value, "big")
 
     def write_uint32_little_endian(self, value):
+        """Write an unsigned 32-bit integer in little-endian byte order."""
         self.write_uint32(value, "little")
 
     def write_int64_big_endian(self, value):
+        """Write a signed 64-bit integer in big-endian byte order."""
         self.write_int64(value, "big")
 
     def write_int64_little_endian(self, value):
+        """Write a signed 64-bit integer in little-endian byte order."""
         self.write_int64(value, "little")
 
     def write_uint64_big_endian(self, value):
+        """Write an unsigned 64-bit integer in big-endian byte order."""
         self.write_uint64(value, "big")
 
     def write_uint64_little_endian(self, value):
+        """Write an unsigned 64-bit integer in little-endian byte order."""
         self.write_uint64(value, "little")
 
     def write_single_big_endian(self, value):
+        """Write a 32-bit float in big-endian byte order."""
         self.write_single(value, "big")
 
     def write_single_little_endian(self, value):
+        """Write a 32-bit float in little-endian byte order."""
         self.write_single(value, "little")
 
     def write_double_big_endian(self, value):
+        """Write a 64-bit float in big-endian byte order."""
         self.write_double(value, "big")
 
     def write_double_little_endian(self, value):
+        """Write a 64-bit float in little-endian byte order."""
         self.write_double(value, "little")
 
     def write_int16_native(self, value):
+        """Write a signed 16-bit integer in host byte order."""
         self.write_int16(value, HOST_ENDIAN)
 
     def write_uint16_native(self, value):
+        """Write an unsigned 16-bit integer in host byte order."""
         self.write_uint16(value, HOST_ENDIAN)
 
     def write_int32_native(self, value):
+        """Write a signed 32-bit integer in host byte order."""
         self.write_int32(value, HOST_ENDIAN)
 
     def write_uint32_native(self, value):
+        """Write an unsigned 32-bit integer in host byte order."""
         self.write_uint32(value, HOST_ENDIAN)
 
     def write_int64_native(self, value):
+        """Write a signed 64-bit integer in host byte order."""
         self.write_int64(value, HOST_ENDIAN)
 
     def write_uint64_native(self, value):
+        """Write an unsigned 64-bit integer in host byte order."""
         self.write_uint64(value, HOST_ENDIAN)
 
     def write_single_native(self, value):
+        """Write a 32-bit float in host byte order."""
         self.write_single(value, HOST_ENDIAN)
 
     def write_double_native(self, value):
+        """Write a 64-bit float in host byte order."""
         self.write_double(value, HOST_ENDIAN)
 
     def crc32(self):

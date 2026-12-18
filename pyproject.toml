@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "streamscribe"
-version = "3.0.0"
+version = "3.1.0"
 description = "Schema-driven binary serialization for Python — byte-compatible with the .NET implementation (docs/WIRE-SPEC.md)."
 readme = "README.md"
 license = "GPL-3.0-only"
@@ -18,7 +18,7 @@ classifiers = [
 
 [project.optional-dependencies]
 brotli = ["brotli"]
-dev = ["build>=1.0", "twine>=5.0"]
+dev = ["build>=1.0", "twine>=5.0", "ruff>=0.6"]
 
 [project.urls]
 Homepage = "https://github.com/mar3ksoftware/StreamScribe.Python"
@@ -27,3 +27,14 @@ Issues = "https://github.com/mar3ksoftware/StreamScribe.Python/issues"
 
 [tool.setuptools]
 packages = ["streamscribe"]
+
+# Linting (optional dev tool; `ruff check streamscribe tests`).
+# Rules mirror the .NET repo's posture: syntax/pyflakes always on, style
+# tightening opt-in. E501 (line length) is deliberately not selected; the
+# 100-column editor limit is guidance, not a gate.
+[tool.ruff]
+line-length = 100
+target-version = "py39"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]

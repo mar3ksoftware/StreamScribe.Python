@@ -11,9 +11,11 @@ class Crc32Converter(Converter):
     name = "StreamScribe.Serialization.ScribeCrc32Converter"
 
     def write(self, writer, value, ctx):
+        """Write the CRC32 of all preceding bytes as a uint32."""
         writer.write_uint32(crc32(writer.bytes_so_far()), ctx.endian)
 
     def read(self, reader, ctx):
+        """Verify the stored CRC32 against the preceding bytes and return it (raises `ScribeFormatError` on mismatch)."""
         computed = crc32(reader.bytes_so_far())  # preceding bytes only: before reading the stored value
         stored = reader.read_uint32(ctx.endian)
         if stored != computed:

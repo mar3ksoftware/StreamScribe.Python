@@ -27,6 +27,7 @@ class InteractivePointer:
 
     @start.setter
     def start(self, value):
+        """Set the start (lower) boundary."""
         self.set_start_boundary(value)
 
     @property
@@ -36,6 +37,7 @@ class InteractivePointer:
 
     @stop.setter
     def stop(self, value):
+        """Set the stop (upper) boundary."""
         self.set_stop_boundary(value)
 
     def advance(self):

@@ -1,5 +1,6 @@
-"""Message framing and tagged envelopes (WIRE-SPEC section 14): 4-byte
-little-endian length-prefixed frames, and strictly-increasing
+"""Message framing and tagged envelopes (WIRE-SPEC section 14): by default
+4-byte little-endian length-prefixed frames (configurable to 1- or 2-byte
+prefixes via FramingOptions), and strictly-increasing
 tag + length + payload envelopes for independently versioned fields."""
 
 import inspect as _inspect
@@ -10,19 +11,92 @@ from .reader import WireReader
 from .writer import WireWriter
 
 
-def write_message_frame(writer, payload):
-    """Writes one frame: UInt32LE payload length + payload."""
-    writer.write_uint32(len(payload), "little")
+class FramingOptions:
+    """Options for message framing: the width and byte order of the
+    payload-length prefix preceding each frame.
+
+    - length_prefix: 'u8' (max 255 bytes), 'u16' (max 65,535) or 'u32'
+      (default). The defaults ('u32' little-endian) produce frames
+      byte-identical to earlier releases; narrower widths embed frames in
+      byte-oriented transports whose length fields are 1 or 2 bytes. Writers
+      raise ScribeFormatError when a payload exceeds the prefix maximum.
+    - endian: 'little' (default) or 'big'; applies to 'u16'/'u32' prefixes.
+
+    ``FramingOptions`` instances, plain dicts with ``length_prefix`` /
+    ``lengthPrefix`` and ``endian`` keys, and ``None`` (the defaults) are all
+    accepted wherever framing options are taken.
+    """
+
+    def __init__(self, length_prefix="u32", endian="little"):
+        self.length_prefix = length_prefix
+        self.endian = endian
+
+
+def _resolve_framing(framing):
+    """Returns (prefix, endian, header_size, max_payload) or raises ScribeFormatError."""
+    if framing is None:
+        return ("u32", "little", 4, 0xFFFFFFFF)
+    if isinstance(framing, dict):
+        prefix = framing.get("length_prefix", framing.get("lengthPrefix", "u32"))
+        endian = framing.get("endian", "little")
+    else:
+        prefix = getattr(framing, "length_prefix", "u32")
+        endian = getattr(framing, "endian", "little")
+    if prefix not in ("u8", "u16", "u32"):
+        raise ScribeFormatError(f"Unknown frame length prefix {prefix!r}; expected 'u8', 'u16' or 'u32'.")
+    if endian not in ("little", "big"):
+        raise ScribeFormatError(f"Unknown frame length endian {endian!r}; expected 'little' or 'big'.")
+    header_size = 1 if prefix == "u8" else 2 if prefix == "u16" else 4
+    max_payload = 0xFF if prefix == "u8" else 0xFFFF if prefix == "u16" else 0xFFFFFFFF
+    return (prefix, endian, header_size, max_payload)
+
+
+def _check_frame_payload_length(length, resolved):
+    prefix, _endian, _header_size, max_payload = resolved
+    if length > max_payload:
+        raise ScribeFormatError(
+            f"Frame payload is {length} bytes, which exceeds the maximum of {max_payload} bytes "
+            f"for a {prefix} length prefix. Use a wider length_prefix (FramingOptions)."
+        )
+
+
+def _write_frame_length(writer, length, resolved):
+    prefix, endian = resolved[0], resolved[1]
+    if prefix == "u8":
+        writer.write_uint8(length)
+    elif prefix == "u16":
+        writer.write_uint16(length, endian)
+    else:
+        writer.write_uint32(length, endian)
+
+
+def _read_frame_length(reader, resolved):
+    prefix, endian = resolved[0], resolved[1]
+    if prefix == "u8":
+        return reader.read_uint8()
+    if prefix == "u16":
+        return reader.read_uint16(endian)
+    return reader.read_uint32(endian)
+
+
+def write_message_frame(writer, payload, framing=None):
+    """Writes one frame: payload-length prefix (UInt32LE by default) + payload.
+    ``framing`` is a FramingOptions or equivalent dict (see FramingOptions)."""
+    resolved = _resolve_framing(framing)
+    _check_frame_payload_length(len(payload), resolved)
+    _write_frame_length(writer, len(payload), resolved)
     writer.write_bytes(payload)
 
 
-def read_message_frames(data, options=None):
+def read_message_frames(data, options=None, framing=None):
     """Reads all frames until a clean end of input. Frame lengths are capped at
-    max_array_length (default 1,000,000); truncated headers/payloads throw."""
+    max_array_length (default 1,000,000); truncated headers/payloads throw.
+    ``framing`` selects the length-prefix width/byte order (default UInt32LE)."""
+    resolved = _resolve_framing(framing)
     reader = WireReader(data, _options_max_length(options))
     frames = []
     while not reader.at_end:
-        length = reader.check_length(reader.read_uint32("little"))
+        length = reader.check_length(_read_frame_length(reader, resolved))
         frames.append(reader.read_bytes_exact(length))
     return frames
 
@@ -148,6 +222,7 @@ class _SyncToAsyncIterator:
             raise StopAsyncIteration
 
     async def aclose(self):
+        """Close the wrapped sync iterator if it is closable."""
         close = getattr(self._it, "close", None)
         if close is not None:
             close()
@@ -201,21 +276,23 @@ class _ChunkReader:
             self._pos = 0
         return out
 
-    async def read_frame(self, max_length):
+    async def read_frame(self, max_length, resolved):
         """Reads one frame, or None on clean end of input at a frame boundary."""
-        if not await self._fill_until(4):
+        header_size = resolved[2]
+        if not await self._fill_until(header_size):
             if self._buffered == 0:
                 return None
             raise TruncatedInputError(
                 f"Truncated input: frame header ends after {self._buffered} byte(s)."
             )
-        header = await self._read_exact(4, "frame header")
-        length = int.from_bytes(header, "little")
+        header = await self._read_exact(header_size, "frame header")
+        length = int.from_bytes(header, resolved[1])
         if length > max_length:
             raise ScribeFormatError(f"Length {length} exceeds the maximum of {max_length} (MaxArrayLength).")
         return await self._read_exact(length, "frame payload")
 
     async def close(self):
+        """Close the underlying chunk iterator if it is closable."""
         aclose = getattr(self._it, "aclose", None)
         if aclose is not None:
             await _maybe_await(aclose())
@@ -225,24 +302,24 @@ class _ChunkReader:
             await _maybe_await(close())
 
 
-async def write_message_frame_async(sink, payload):
+async def write_message_frame_async(sink, payload, framing=None):
     """Writes one length-prefixed frame (payload bytes) to a chunk sink.
     The sink may be a plain callable or a coroutine function."""
     writer = WireWriter()
-    write_message_frame(writer, payload)
+    write_message_frame(writer, payload, framing)
     await _maybe_await(sink(writer.to_bytes()))
 
 
-async def write_message_async(sink, model, value, options=None):
+async def write_message_async(sink, model, value, options=None, framing=None):
     """Serializes a model and writes it as one length-prefixed frame (ScribeFraming.WriteMessageAsync)."""
-    await write_message_frame_async(sink, serialize(model, value, options))
+    await write_message_frame_async(sink, serialize(model, value, options), framing)
 
 
-async def read_message_frame_async(source, options=None):
+async def read_message_frame_async(source, options=None, framing=None):
     """Reads exactly one frame from a chunk source. Throws TruncatedInputError on clean EOF or truncation."""
     reader = _ChunkReader(_to_async_iterator(source))
     try:
-        frame = await reader.read_frame(_options_max_length(options))
+        frame = await reader.read_frame(_options_max_length(options), _resolve_framing(framing))
         if frame is None:
             raise TruncatedInputError("Truncated input: stream ended before a frame header.")
         return frame
@@ -250,18 +327,19 @@ async def read_message_frame_async(source, options=None):
         await reader.close()
 
 
-async def read_message_async(source, model, options=None):
+async def read_message_async(source, model, options=None, framing=None):
     """Reads the first frame from a chunk source and deserializes it as a model (ScribeFraming.ReadMessageAsync)."""
-    payload = await read_message_frame_async(source, options)
+    payload = await read_message_frame_async(source, options, framing)
     return deserialize(model, payload, options)
 
 
-async def read_message_frames_async(source, options=None):
+async def read_message_frames_async(source, options=None, framing=None):
     """Yields frames from a chunk source until a clean end of input (ScribeFraming.ReadMessagesAsync over payloads)."""
     reader = _ChunkReader(_to_async_iterator(source))
+    resolved = _resolve_framing(framing)
     try:
         while True:
-            frame = await reader.read_frame(_options_max_length(options))
+            frame = await reader.read_frame(_options_max_length(options), resolved)
             if frame is None:
                 return
             yield frame
@@ -269,7 +347,7 @@ async def read_message_frames_async(source, options=None):
         await reader.close()
 
 
-async def read_messages_async(source, model, options=None):
+async def read_messages_async(source, model, options=None, framing=None):
     """Yields deserialized models from a chunk source until a clean end of input (ScribeFraming.ReadMessagesAsync)."""
-    async for payload in read_message_frames_async(source, options):
+    async for payload in read_message_frames_async(source, options, framing):
         yield deserialize(model, payload, options)

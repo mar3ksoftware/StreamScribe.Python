@@ -355,6 +355,27 @@ class WireHelpers(unittest.TestCase):
         with self.assertRaises(TruncatedInputError):
             read_message_frames(bytes([5, 0, 0, 0, 1]))
 
+    def test_framing_length_prefix_options(self):
+        from streamscribe import FramingOptions
+        # U8: one-byte header, sync round-trip (dict form also accepted on read).
+        w = WireWriter()
+        write_message_frame(w, bytes([1, 2, 3]), framing=FramingOptions(length_prefix="u8"))
+        self.assertEqual(list(w.to_bytes()), [3, 1, 2, 3])
+        frames = read_message_frames(w.to_bytes(), framing={"length_prefix": "u8"})
+        self.assertEqual(list(frames[0]), [1, 2, 3])
+        with self.assertRaises(ScribeFormatError):
+            write_message_frame(WireWriter(), bytes(300), framing=FramingOptions(length_prefix="u8"))
+        # U16 big-endian: 300-byte payload (header 0x01 0x2C); 70,000 overflows.
+        w16 = WireWriter()
+        payload = bytes([7]) * 300
+        write_message_frame(w16, payload, framing=FramingOptions(length_prefix="u16", endian="big"))
+        b16 = w16.to_bytes()
+        self.assertEqual([b16[0], b16[1]], [0x01, 0x2C])
+        frames16 = read_message_frames(b16, framing=FramingOptions(length_prefix="u16", endian="big"))
+        self.assertEqual(frames16[0], payload)
+        with self.assertRaises(ScribeFormatError):
+            write_message_frame(WireWriter(), bytes(70_000), framing=FramingOptions(length_prefix="u16"))
+
     def test_tagged_envelopes(self):
         data = write_tagged([(7, bytes([9])), (1, bytes([1, 2]))])
         all_tags = read_tagged(data)
@@ -838,6 +859,30 @@ class AsyncFraming(unittest.TestCase):
             with self.assertRaises(TruncatedInputError):
                 async for _v in read_messages_async(one_byte(all_bytes[:-2]), GoldenPrimitives):
                     pass
+
+        run_async(scenario())
+
+    def test_async_framing_u16_length_prefix(self):
+        async def scenario():
+            from streamscribe import FramingOptions
+            framing = FramingOptions(length_prefix="u16", endian="big")
+            chunks = []
+            def sink(c):
+                chunks.append(bytes(c))
+            await write_message_async(sink, GoldenPrimitives, {"A": 1, "B": 2, "C": 3, "D": 4, "E": "x", "F": True}, framing=framing)
+            all_bytes = b"".join(chunks)
+
+            async def one_byte(data):
+                for i in range(len(data)):
+                    yield data[i:i + 1]
+
+            got = [v async for v in read_messages_async(one_byte(all_bytes), GoldenPrimitives, framing=framing)]
+            self.assertEqual(got, [{"A": 1, "B": 2, "C": 3, "D": 4, "E": "x", "F": True}])
+
+            async def truncated():
+                yield b"\x01"
+            with self.assertRaises(TruncatedInputError):
+                await read_message_frame_async(truncated(), framing=FramingOptions(length_prefix="u16"))
 
         run_async(scenario())
 

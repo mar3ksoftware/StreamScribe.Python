@@ -14,6 +14,7 @@ from .primitives import get_member
 
 @dataclass
 class WhenCondition:
+    """A parsed `when` condition: a source member plus truthiness or an equality/inequality test against a literal."""
     source: str
     op: str  # 'eq' | 'ne' | 'truthy'
     literal: object = None
@@ -47,6 +48,7 @@ def _parse_when_literal(text, source):
 
 
 def get_when(field, model):
+    """Parse (and cache) a field's `when` condition against its model; raises `ScribeFormatError` for malformed conditions or unknown source members."""
     key = id(field)
     cached = _when_cache.get(key)
     if cached is not None and cached[0]() is field and cached[2] == field.when:
@@ -78,6 +80,7 @@ def _values_equal(a, b):
 
 
 def evaluate_when(condition, obj):
+    """Evaluate a parsed `when` condition against a (partially) decoded or encoding object."""
     v = get_member(obj, condition.source)
     if condition.op == "truthy":
         if isinstance(v, bool):

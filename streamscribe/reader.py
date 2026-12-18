@@ -38,22 +38,27 @@ class WireReader:
 
     @property
     def length(self):
+        """Total bytes in the underlying buffer."""
         return len(self._bytes)
 
     @property
     def position(self):
+        """Current read cursor position."""
         return self._pos
 
     @position.setter
     def position(self, value):
+        """Current read cursor position."""
         self.move_to(value)
 
     @property
     def remaining(self):
+        """Bytes remaining from the cursor to the end."""
         return len(self._bytes) - self._pos
 
     @property
     def at_end(self):
+        """Whether the read cursor has reached the end."""
         return self._pos >= len(self._bytes)
 
     def bytes_so_far(self):
@@ -67,6 +72,7 @@ class WireReader:
             )
 
     def skip(self, count):
+        """Advance the cursor by the given number of bytes, raising `TruncatedInputError` past the end."""
         self._need(count)
         self._pos += count
 
@@ -180,6 +186,7 @@ class WireReader:
         return iter(self._bytes)
 
     def read_fixed_bytes(self, count):
+        """Read exactly `count` bytes."""
         return self.read_bytes_exact(count)
 
     def _unpack(self, fmt, size, endian):
@@ -189,6 +196,7 @@ class WireReader:
         return value
 
     def read_uint8(self):
+        """Read an unsigned 8-bit integer (byte)."""
         self._need(1)
         value = self._bytes[self._pos]
         self._pos += 1
@@ -200,42 +208,53 @@ class WireReader:
         return b if b < 0x80 else b - 0x100
 
     def read_boolean(self):
+        """Read a boolean."""
         return self.read_uint8() != 0
 
     def read_int16(self, endian="little"):
+        """Read a signed 16-bit integer."""
         return self._unpack("h", 2, endian)
 
     def read_uint16(self, endian="little"):
+        """Read an unsigned 16-bit integer."""
         return self._unpack("H", 2, endian)
 
     def read_char_code_unit(self, endian="little"):
+        """Read a UTF-16 code unit (char)."""
         return self.read_uint16(endian)
 
     def read_int32(self, endian="little"):
+        """Read a signed 32-bit integer."""
         return self._unpack("i", 4, endian)
 
     def read_uint32(self, endian="little"):
+        """Read an unsigned 32-bit integer."""
         return self._unpack("I", 4, endian)
 
     def read_int64(self, endian="little"):
+        """Read a signed 64-bit integer."""
         self._need(8)
         value = int.from_bytes(self._bytes[self._pos:self._pos + 8], "little" if endian == "little" else "big", signed=True)
         self._pos += 8
         return value
 
     def read_uint64(self, endian="little"):
+        """Read an unsigned 64-bit integer."""
         self._need(8)
         value = int.from_bytes(self._bytes[self._pos:self._pos + 8], "little" if endian == "little" else "big")
         self._pos += 8
         return value
 
     def read_single(self, endian="little"):
+        """Read a 32-bit float."""
         return self._unpack("f", 4, endian)
 
     def read_double(self, endian="little"):
+        """Read a 64-bit float."""
         return self._unpack("d", 8, endian)
 
     def read_float16(self, endian="little"):
+        """Read a half-precision float."""
         return float16_from_bits(self.read_uint16(endian))
 
     def read_half(self, endian="little"):
@@ -243,22 +262,26 @@ class WireReader:
         return self.read_float16(endian)
 
     def read_uint24(self, endian="little"):
+        """Read an unsigned 24-bit integer."""
         self._need(3)
         raw = self._bytes[self._pos:self._pos + 3]
         self._pos += 3
         return int.from_bytes(raw, "little" if endian == "little" else "big")
 
     def read_int24(self, endian="little"):
+        """Read a signed 24-bit integer."""
         v = self.read_uint24(endian)
         return v - 0x1000000 if v & 0x800000 else v
 
     def read_uint48(self, endian="little"):
+        """Read an unsigned 48-bit integer."""
         self._need(6)
         raw = self._bytes[self._pos:self._pos + 6]
         self._pos += 6
         return int.from_bytes(raw, "little" if endian == "little" else "big")
 
     def read_int48(self, endian="little"):
+        """Read a signed 48-bit integer."""
         v = self.read_uint48(endian)
         return v - 2 ** 48 if v >= 2 ** 47 else v
 
@@ -327,6 +350,7 @@ class WireReader:
         return guid_to_uuid(guid_from_bytes(self.read_bytes_exact(16)))
 
     def read_decimal(self, endian="little"):
+        """Read a decimal value."""
         words = [self.read_int32(endian) for _ in range(4)]
         return decimal_from_bits(words)
 
@@ -343,6 +367,7 @@ class WireReader:
         return self.read_int64(endian)
 
     def read_date_time_offset(self, endian="little"):
+        """Read a datetime-offset value."""
         ticks = self.read_int64(endian)
         offset_minutes = self.read_int16(endian)
         return DateTimeOffset(ticks, offset_minutes)
@@ -369,73 +394,97 @@ class WireReader:
         return "" if length == 0 else decode_text(self.read_bytes_exact(length), "utf8", endian)
 
     def read_int16_big_endian(self):
+        """Read a signed 16-bit integer in big-endian byte order."""
         return self.read_int16("big")
 
     def read_int16_little_endian(self):
+        """Read a signed 16-bit integer in little-endian byte order."""
         return self.read_int16("little")
 
     def read_uint16_big_endian(self):
+        """Read an unsigned 16-bit integer in big-endian byte order."""
         return self.read_uint16("big")
 
     def read_uint16_little_endian(self):
+        """Read an unsigned 16-bit integer in little-endian byte order."""
         return self.read_uint16("little")
 
     def read_int32_big_endian(self):
+        """Read a signed 32-bit integer in big-endian byte order."""
         return self.read_int32("big")
 
     def read_int32_little_endian(self):
+        """Read a signed 32-bit integer in little-endian byte order."""
         return self.read_int32("little")
 
     def read_uint32_big_endian(self):
+        """Read an unsigned 32-bit integer in big-endian byte order."""
         return self.read_uint32("big")
 
     def read_uint32_little_endian(self):
+        """Read an unsigned 32-bit integer in little-endian byte order."""
         return self.read_uint32("little")
 
     def read_int64_big_endian(self):
+        """Read a signed 64-bit integer in big-endian byte order."""
         return self.read_int64("big")
 
     def read_int64_little_endian(self):
+        """Read a signed 64-bit integer in little-endian byte order."""
         return self.read_int64("little")
 
     def read_uint64_big_endian(self):
+        """Read an unsigned 64-bit integer in big-endian byte order."""
         return self.read_uint64("big")
 
     def read_uint64_little_endian(self):
+        """Read an unsigned 64-bit integer in little-endian byte order."""
         return self.read_uint64("little")
 
     def read_single_big_endian(self):
+        """Read a 32-bit float in big-endian byte order."""
         return self.read_single("big")
 
     def read_single_little_endian(self):
+        """Read a 32-bit float in little-endian byte order."""
         return self.read_single("little")
 
     def read_double_big_endian(self):
+        """Read a 64-bit float in big-endian byte order."""
         return self.read_double("big")
 
     def read_double_little_endian(self):
+        """Read a 64-bit float in little-endian byte order."""
         return self.read_double("little")
 
     def read_int16_native(self):
+        """Read a signed 16-bit integer in host byte order."""
         return self.read_int16(HOST_ENDIAN)
 
     def read_uint16_native(self):
+        """Read an unsigned 16-bit integer in host byte order."""
         return self.read_uint16(HOST_ENDIAN)
 
     def read_int32_native(self):
+        """Read a signed 32-bit integer in host byte order."""
         return self.read_int32(HOST_ENDIAN)
 
     def read_uint32_native(self):
+        """Read an unsigned 32-bit integer in host byte order."""
         return self.read_uint32(HOST_ENDIAN)
 
     def read_int64_native(self):
+        """Read a signed 64-bit integer in host byte order."""
         return self.read_int64(HOST_ENDIAN)
 
     def read_uint64_native(self):
+        """Read an unsigned 64-bit integer in host byte order."""
         return self.read_uint64(HOST_ENDIAN)
 
     def read_single_native(self):
+        """Read a 32-bit float in host byte order."""
         return self.read_single(HOST_ENDIAN)
 
     def read_double_native(self):
+        """Read a 64-bit float in host byte order."""
         return self.read_double(HOST_ENDIAN)

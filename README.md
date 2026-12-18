@@ -474,6 +474,12 @@ the async chunk forms `write_message_frame_async(sink, payload)`,
 chunks; sinks are plain callables or coroutine functions. Truncated headers/payloads
 raise `TruncatedInputError`; lengths are capped at `max_array_length`.
 
+The length prefix is configurable for byte-oriented transports whose frames carry 1- or
+2-byte lengths: pass `FramingOptions(length_prefix='u8' | 'u16' | 'u32', endian='little' | 'big')`
+(or an equivalent dict) as `framing=` to the framing functions above. The default remains
+UInt32LE — byte-identical frames — and writers raise `ScribeFormatError` when a payload
+exceeds the selected prefix's maximum (255 / 65,535 bytes).
+
 ### Tagged envelopes (opt-in)
 
 `write_tagged([(tag, payload), …])` writes strictly-increasing UInt32LE
@@ -589,7 +595,7 @@ Remaining by-platform-shape notes:
   `decode_lz4_block`, `float16_from_bits`/`float16_to_bits`, `decimal_from_bits`/`decimal_to_bits`/`decimal_to_string`,
   `guid_to_bytes`/`guid_from_bytes`/`guid_to_uuid`, `encode_text`/`decode_text`/`decode_fixed_text`,
   `hex_to_bytes`/`bytes_to_hex`, `HOST_ENDIAN`/`host_endian`
-- **Framing**: `write_message_frame`, `read_message_frames`, `write_message_frame_async`,
+- **Framing**: `FramingOptions`, `write_message_frame`, `read_message_frames`, `write_message_frame_async`,
   `read_message_frame_async`, `read_message_frames_async`, `write_message_async`,
   `read_message_async`, `read_messages_async`, `write_tagged`, `read_tagged`, `TaggedOptions`
 - **Converters**: `crc32_converter`, `Crc32Converter`, `lz4_converter`, `make_lz4_converter`,
@@ -692,7 +698,9 @@ This is the Python port of [StreamScribe](https://github.com/mar3ksoftware/Strea
 developed at [mar3ksoftware/StreamScribe.Python](https://github.com/mar3ksoftware/StreamScribe.Python).
 Each language port lives in its own repository: `StreamScribe` is published on NuGet;
 this package (`streamscribe`) is published on PyPI. The wire format is shared and defined by
-the golden vectors; ports never change it independently.
+the golden vectors; ports never change it independently. Sibling ports: TypeScript
+(`@mar3ksoftware/streamscribe` on npm) and Go ([StreamScribe.Go](https://github.com/mar3ksoftware/StreamScribe.Go),
+module `github.com/mar3ksoftware/streamscribe-go/v3`).
 
 ## License
 

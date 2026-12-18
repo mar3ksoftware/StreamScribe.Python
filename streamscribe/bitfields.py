@@ -14,6 +14,7 @@ def _storage_bits(group):
 
 
 def write_bit_group(writer, group, value, model):
+    """Pack a group of same-order bit fields into one 8/16/32/64-bit unit and write it, range-checking each member."""
     endian = resolve_endian(group[0], model)
     unit_bits = _storage_bits(group)
     unit = 0
@@ -50,6 +51,7 @@ def write_bit_group(writer, group, value, model):
 
 
 def read_bit_group(reader, group, model, obj):
+    """Read one packed bit-field unit and distribute its members into the result object, sign-extending signed members."""
     endian = resolve_endian(group[0], model)
     unit_bits = _storage_bits(group)
     if unit_bits == 8:
@@ -74,6 +76,7 @@ def read_bit_group(reader, group, model, obj):
 
 
 def validate_bit_field(field, model_name):
+    """Validate a bit-field member's offset/width and option combination, raising `ScribeFormatError` when invalid."""
     width = field.bit_width or 0
     offset = field.bit_offset or 0
     if width < 1 or offset < 0 or offset + width > 64:

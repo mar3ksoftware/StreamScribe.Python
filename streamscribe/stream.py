@@ -60,6 +60,7 @@ class MutableStream:
 
     @position.setter
     def position(self, value):
+        """Move the cursor to an absolute position."""
         self.move_to(value)
 
     @property
@@ -69,6 +70,7 @@ class MutableStream:
 
     @property
     def at_end(self):
+        """Whether the cursor has reached the end."""
         return self._pos >= self._len
 
     def to_bytes(self):
@@ -205,374 +207,497 @@ class MutableStream:
     # -- writes (fluent: every method returns self) ----------------------------
 
     def write_bytes(self, data):
+        """Write raw bytes at the cursor."""
         return self._w("write_bytes", data)
 
     def write_span(self, data):
+        """Write the given bytes at the cursor."""
         return self._w("write_span", data)
 
     def write_fixed_bytes(self, data, fixed_length):
+        """Write bytes, requiring exactly `fixed_length` of them."""
         return self._w("write_fixed_bytes", data, fixed_length)
 
     def write_padding(self, count, fill=0):
+        """Write `count` padding bytes filled with `fill` (default 0)."""
         return self._w("write_padding", count, fill)
 
     def write_uint8(self, value):
+        """Write an unsigned 8-bit integer (byte) at the cursor."""
         return self._w("write_uint8", value)
 
     def write_int8(self, value):
+        """Write a signed 8-bit integer at the cursor."""
         return self._w("write_int8", value)
 
     def write_boolean(self, value):
+        """Write a boolean at the cursor."""
         return self._w("write_boolean", value)
 
     def write_int16(self, value, endian="little"):
+        """Write a signed 16-bit integer at the cursor."""
         return self._w("write_int16", value, endian)
 
     def write_uint16(self, value, endian="little"):
+        """Write an unsigned 16-bit integer at the cursor."""
         return self._w("write_uint16", value, endian)
 
     def write_char_code_unit(self, value, endian="little"):
+        """Write a UTF-16 code unit (char) at the cursor."""
         return self._w("write_char_code_unit", value, endian)
 
     def write_int32(self, value, endian="little"):
+        """Write a signed 32-bit integer at the cursor."""
         return self._w("write_int32", value, endian)
 
     def write_uint32(self, value, endian="little"):
+        """Write an unsigned 32-bit integer at the cursor."""
         return self._w("write_uint32", value, endian)
 
     def write_int64(self, value, endian="little"):
+        """Write a signed 64-bit integer at the cursor."""
         return self._w("write_int64", value, endian)
 
     def write_uint64(self, value, endian="little"):
+        """Write an unsigned 64-bit integer at the cursor."""
         return self._w("write_uint64", value, endian)
 
     def write_single(self, value, endian="little"):
+        """Write a 32-bit float at the cursor."""
         return self._w("write_single", value, endian)
 
     def write_double(self, value, endian="little"):
+        """Write a 64-bit float at the cursor."""
         return self._w("write_double", value, endian)
 
     def write_float16(self, value, endian="little"):
+        """Write a half-precision float at the cursor."""
         return self._w("write_float16", value, endian)
 
     def write_half(self, value, endian="little"):
+        """Write a half-precision float at the cursor."""
         return self._w("write_half", value, endian)
 
     def write_uint24(self, value, endian="little"):
+        """Write an unsigned 24-bit integer at the cursor."""
         return self._w("write_uint24", value, endian)
 
     def write_int24(self, value, endian="little"):
+        """Write a signed 24-bit integer at the cursor."""
         return self._w("write_int24", value, endian)
 
     def write_uint48(self, value, endian="little"):
+        """Write an unsigned 48-bit integer at the cursor."""
         return self._w("write_uint48", value, endian)
 
     def write_int48(self, value, endian="little"):
+        """Write a signed 48-bit integer at the cursor."""
         return self._w("write_int48", value, endian)
 
     def write_var_uint32(self, value):
+        """Write an unsigned LEB128 varint (VarUInt32) at the cursor."""
         return self._w("write_var_uint32", value)
 
     def write_var_int32(self, value):
+        """Write a zigzag varint (VarInt32) at the cursor."""
         return self._w("write_var_int32", value)
 
     def write_seven_bit_encoded_int(self, value):
+        """Write a seven-bit-encoded integer at the cursor."""
         return self._w("write_seven_bit_encoded_int", value)
 
     def write_length_prefix(self, count, prefix, endian="little"):
+        """Write a length prefix at the cursor."""
         return self._w("write_length_prefix", count, prefix, endian)
 
     def write_guid(self, value):
+        """Write a GUID at the cursor."""
         return self._w("write_guid", value)
 
     def write_decimal(self, value, endian="little"):
+        """Write a decimal value at the cursor."""
         return self._w("write_decimal", value, endian)
 
     def write_date_time(self, value, endian="little"):
+        """Write a datetime (Unix milliseconds) at the cursor."""
         return self._w("write_date_time", value, endian)
 
     def write_date_time_utc(self, value, endian="little"):
+        """Write a UTC datetime (Unix milliseconds) at the cursor."""
         return self._w("write_date_time_utc", value, endian)
 
     def write_time_span(self, ticks, endian="little"):
+        """Write a timespan (in .NET ticks) at the cursor."""
         return self._w("write_time_span", ticks, endian)
 
     def write_date_time_offset(self, value, endian="little"):
+        """Write a datetime-offset value at the cursor."""
         return self._w("write_date_time_offset", value, endian)
 
     def write_string_u8(self, value):
+        """Write a U8-length-prefixed string at the cursor."""
         return self._w("write_string_u8", value)
 
     def write_string_u16(self, value, endian="little"):
+        """Write a U16-length-prefixed string at the cursor."""
         return self._w("write_string_u16", value, endian)
 
     def write_string_u32(self, value, endian="little"):
+        """Write a U32-length-prefixed string at the cursor."""
         return self._w("write_string_u32", value, endian)
 
     def write_int16_big_endian(self, value):
+        """Write a signed 16-bit integer in big-endian byte order at the cursor."""
         return self._w("write_int16_big_endian", value)
 
     def write_int16_little_endian(self, value):
+        """Write a signed 16-bit integer in little-endian byte order at the cursor."""
         return self._w("write_int16_little_endian", value)
 
     def write_uint16_big_endian(self, value):
+        """Write an unsigned 16-bit integer in big-endian byte order at the cursor."""
         return self._w("write_uint16_big_endian", value)
 
     def write_uint16_little_endian(self, value):
+        """Write an unsigned 16-bit integer in little-endian byte order at the cursor."""
         return self._w("write_uint16_little_endian", value)
 
     def write_int32_big_endian(self, value):
+        """Write a signed 32-bit integer in big-endian byte order at the cursor."""
         return self._w("write_int32_big_endian", value)
 
     def write_int32_little_endian(self, value):
+        """Write a signed 32-bit integer in little-endian byte order at the cursor."""
         return self._w("write_int32_little_endian", value)
 
     def write_uint32_big_endian(self, value):
+        """Write an unsigned 32-bit integer in big-endian byte order at the cursor."""
         return self._w("write_uint32_big_endian", value)
 
     def write_uint32_little_endian(self, value):
+        """Write an unsigned 32-bit integer in little-endian byte order at the cursor."""
         return self._w("write_uint32_little_endian", value)
 
     def write_int64_big_endian(self, value):
+        """Write a signed 64-bit integer in big-endian byte order at the cursor."""
         return self._w("write_int64_big_endian", value)
 
     def write_int64_little_endian(self, value):
+        """Write a signed 64-bit integer in little-endian byte order at the cursor."""
         return self._w("write_int64_little_endian", value)
 
     def write_uint64_big_endian(self, value):
+        """Write an unsigned 64-bit integer in big-endian byte order at the cursor."""
         return self._w("write_uint64_big_endian", value)
 
     def write_uint64_little_endian(self, value):
+        """Write an unsigned 64-bit integer in little-endian byte order at the cursor."""
         return self._w("write_uint64_little_endian", value)
 
     def write_single_big_endian(self, value):
+        """Write a 32-bit float in big-endian byte order at the cursor."""
         return self._w("write_single_big_endian", value)
 
     def write_single_little_endian(self, value):
+        """Write a 32-bit float in little-endian byte order at the cursor."""
         return self._w("write_single_little_endian", value)
 
     def write_double_big_endian(self, value):
+        """Write a 64-bit float in big-endian byte order at the cursor."""
         return self._w("write_double_big_endian", value)
 
     def write_double_little_endian(self, value):
+        """Write a 64-bit float in little-endian byte order at the cursor."""
         return self._w("write_double_little_endian", value)
 
     def write_int16_native(self, value):
+        """Write a signed 16-bit integer in host byte order at the cursor."""
         return self._w("write_int16_native", value)
 
     def write_uint16_native(self, value):
+        """Write an unsigned 16-bit integer in host byte order at the cursor."""
         return self._w("write_uint16_native", value)
 
     def write_int32_native(self, value):
+        """Write a signed 32-bit integer in host byte order at the cursor."""
         return self._w("write_int32_native", value)
 
     def write_uint32_native(self, value):
+        """Write an unsigned 32-bit integer in host byte order at the cursor."""
         return self._w("write_uint32_native", value)
 
     def write_int64_native(self, value):
+        """Write a signed 64-bit integer in host byte order at the cursor."""
         return self._w("write_int64_native", value)
 
     def write_uint64_native(self, value):
+        """Write an unsigned 64-bit integer in host byte order at the cursor."""
         return self._w("write_uint64_native", value)
 
     def write_single_native(self, value):
+        """Write a 32-bit float in host byte order at the cursor."""
         return self._w("write_single_native", value)
 
     def write_double_native(self, value):
+        """Write a 64-bit float in host byte order at the cursor."""
         return self._w("write_double_native", value)
 
     # -- reads ------------------------------------------------------------------
 
     def read_bytes(self, count):
+        """Read raw bytes at the cursor."""
         return self._r("read_bytes", count)
 
     def read_bytes_exact(self, count):
+        """Read exactly `count` bytes or raise `TruncatedInputError`."""
         return self._r("read_bytes_exact", count)
 
     def read_bytes_memory(self, count):
+        """Read `count` bytes."""
         return self._r("read_bytes_memory", count)
 
     def read_fixed_bytes(self, count):
+        """Read exactly `count` bytes."""
         return self._r("read_fixed_bytes", count)
 
     def try_read_uint8(self):
+        """Try to read an unsigned 8-bit integer (byte) at the cursor; return None instead of raising when too few bytes remain."""
         return self._r("try_read_uint8")
 
     def try_read_bytes(self, count):
+        """Try to read raw bytes at the cursor; return None instead of raising when too few bytes remain."""
         return self._r("try_read_bytes", count)
 
     def read_into(self, destination):
+        """Read as many bytes as fit into the destination buffer, returning the count copied."""
         return self._r("read_into", destination)
 
     def read_exactly(self, destination):
+        """Read exactly the destination buffer's length in bytes, raising `TruncatedInputError` on short input."""
         self._r("read_exactly", destination)
 
     def read_uint8(self):
+        """Read an unsigned 8-bit integer (byte) at the cursor."""
         return self._r("read_uint8")
 
     def read_int8(self):
+        """Read a signed 8-bit integer at the cursor."""
         return self._r("read_int8")
 
     def read_boolean(self):
+        """Read a boolean at the cursor."""
         return self._r("read_boolean")
 
     def read_int16(self, endian="little"):
+        """Read a signed 16-bit integer at the cursor."""
         return self._r("read_int16", endian)
 
     def read_uint16(self, endian="little"):
+        """Read an unsigned 16-bit integer at the cursor."""
         return self._r("read_uint16", endian)
 
     def read_char_code_unit(self, endian="little"):
+        """Read a UTF-16 code unit (char) at the cursor."""
         return self._r("read_char_code_unit", endian)
 
     def read_int32(self, endian="little"):
+        """Read a signed 32-bit integer at the cursor."""
         return self._r("read_int32", endian)
 
     def read_uint32(self, endian="little"):
+        """Read an unsigned 32-bit integer at the cursor."""
         return self._r("read_uint32", endian)
 
     def read_int64(self, endian="little"):
+        """Read a signed 64-bit integer at the cursor."""
         return self._r("read_int64", endian)
 
     def read_uint64(self, endian="little"):
+        """Read an unsigned 64-bit integer at the cursor."""
         return self._r("read_uint64", endian)
 
     def read_single(self, endian="little"):
+        """Read a 32-bit float at the cursor."""
         return self._r("read_single", endian)
 
     def read_double(self, endian="little"):
+        """Read a 64-bit float at the cursor."""
         return self._r("read_double", endian)
 
     def read_float16(self, endian="little"):
+        """Read a half-precision float at the cursor."""
         return self._r("read_float16", endian)
 
     def read_half(self, endian="little"):
+        """Read a half-precision float at the cursor."""
         return self._r("read_half", endian)
 
     def read_uint24(self, endian="little"):
+        """Read an unsigned 24-bit integer at the cursor."""
         return self._r("read_uint24", endian)
 
     def read_int24(self, endian="little"):
+        """Read a signed 24-bit integer at the cursor."""
         return self._r("read_int24", endian)
 
     def read_uint48(self, endian="little"):
+        """Read an unsigned 48-bit integer at the cursor."""
         return self._r("read_uint48", endian)
 
     def read_int48(self, endian="little"):
+        """Read a signed 48-bit integer at the cursor."""
         return self._r("read_int48", endian)
 
     def read_var_uint32(self):
+        """Read an unsigned LEB128 varint (VarUInt32) at the cursor."""
         return self._r("read_var_uint32")
 
     def read_var_int32(self):
+        """Read a zigzag varint (VarInt32) at the cursor."""
         return self._r("read_var_int32")
 
     def read_seven_bit_encoded_int(self):
+        """Read a seven-bit-encoded integer at the cursor."""
         return self._r("read_seven_bit_encoded_int")
 
     def read_length_prefix(self, prefix, endian="little"):
+        """Read a length prefix at the cursor."""
         return self._r("read_length_prefix", prefix, endian)
 
     def check_length(self, count):
+        """Return the count after validating it against the maximum length cap (raises `ScribeFormatError` when exceeded)."""
         return self._r("check_length", count)
 
     def read_guid(self):
+        """Read a GUID at the cursor."""
         return self._r("read_guid")
 
     def read_decimal(self, endian="little"):
+        """Read a decimal value at the cursor."""
         return self._r("read_decimal", endian)
 
     def read_date_time(self, endian="little"):
+        """Read a datetime (Unix milliseconds) at the cursor."""
         return self._r("read_date_time", endian)
 
     def read_date_time_utc(self, endian="little"):
+        """Read a UTC datetime (Unix milliseconds) at the cursor."""
         return self._r("read_date_time_utc", endian)
 
     def read_time_span(self, endian="little"):
+        """Read a timespan (in .NET ticks) at the cursor."""
         return self._r("read_time_span", endian)
 
     def read_date_time_offset(self, endian="little"):
+        """Read a datetime-offset value at the cursor."""
         return self._r("read_date_time_offset", endian)
 
     def read_string_u8(self):
+        """Read a U8-length-prefixed string at the cursor."""
         return self._r("read_string_u8")
 
     def read_string_u16(self, endian="little"):
+        """Read a U16-length-prefixed string at the cursor."""
         return self._r("read_string_u16", endian)
 
     def read_string_u32(self, endian="little"):
+        """Read a U32-length-prefixed string at the cursor."""
         return self._r("read_string_u32", endian)
 
     def read_int16_big_endian(self):
+        """Read a signed 16-bit integer in big-endian byte order at the cursor."""
         return self._r("read_int16_big_endian")
 
     def read_int16_little_endian(self):
+        """Read a signed 16-bit integer in little-endian byte order at the cursor."""
         return self._r("read_int16_little_endian")
 
     def read_uint16_big_endian(self):
+        """Read an unsigned 16-bit integer in big-endian byte order at the cursor."""
         return self._r("read_uint16_big_endian")
 
     def read_uint16_little_endian(self):
+        """Read an unsigned 16-bit integer in little-endian byte order at the cursor."""
         return self._r("read_uint16_little_endian")
 
     def read_int32_big_endian(self):
+        """Read a signed 32-bit integer in big-endian byte order at the cursor."""
         return self._r("read_int32_big_endian")
 
     def read_int32_little_endian(self):
+        """Read a signed 32-bit integer in little-endian byte order at the cursor."""
         return self._r("read_int32_little_endian")
 
     def read_uint32_big_endian(self):
+        """Read an unsigned 32-bit integer in big-endian byte order at the cursor."""
         return self._r("read_uint32_big_endian")
 
     def read_uint32_little_endian(self):
+        """Read an unsigned 32-bit integer in little-endian byte order at the cursor."""
         return self._r("read_uint32_little_endian")
 
     def read_int64_big_endian(self):
+        """Read a signed 64-bit integer in big-endian byte order at the cursor."""
         return self._r("read_int64_big_endian")
 
     def read_int64_little_endian(self):
+        """Read a signed 64-bit integer in little-endian byte order at the cursor."""
         return self._r("read_int64_little_endian")
 
     def read_uint64_big_endian(self):
+        """Read an unsigned 64-bit integer in big-endian byte order at the cursor."""
         return self._r("read_uint64_big_endian")
 
     def read_uint64_little_endian(self):
+        """Read an unsigned 64-bit integer in little-endian byte order at the cursor."""
         return self._r("read_uint64_little_endian")
 
     def read_single_big_endian(self):
+        """Read a 32-bit float in big-endian byte order at the cursor."""
         return self._r("read_single_big_endian")
 
     def read_single_little_endian(self):
+        """Read a 32-bit float in little-endian byte order at the cursor."""
         return self._r("read_single_little_endian")
 
     def read_double_big_endian(self):
+        """Read a 64-bit float in big-endian byte order at the cursor."""
         return self._r("read_double_big_endian")
 
     def read_double_little_endian(self):
+        """Read a 64-bit float in little-endian byte order at the cursor."""
         return self._r("read_double_little_endian")
 
     def read_int16_native(self):
+        """Read a signed 16-bit integer in host byte order at the cursor."""
         return self._r("read_int16_native")
 
     def read_uint16_native(self):
+        """Read an unsigned 16-bit integer in host byte order at the cursor."""
         return self._r("read_uint16_native")
 
     def read_int32_native(self):
+        """Read a signed 32-bit integer in host byte order at the cursor."""
         return self._r("read_int32_native")
 
     def read_uint32_native(self):
+        """Read an unsigned 32-bit integer in host byte order at the cursor."""
         return self._r("read_uint32_native")
 
     def read_int64_native(self):
+        """Read a signed 64-bit integer in host byte order at the cursor."""
         return self._r("read_int64_native")
 
     def read_uint64_native(self):
+        """Read an unsigned 64-bit integer in host byte order at the cursor."""
         return self._r("read_uint64_native")
 
     def read_single_native(self):
+        """Read a 32-bit float in host byte order at the cursor."""
         return self._r("read_single_native")
 
     def read_double_native(self):
+        """Read a 64-bit float in host byte order at the cursor."""
         return self._r("read_double_native")
 
 

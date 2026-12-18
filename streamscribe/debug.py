@@ -408,6 +408,7 @@ class _InspectWalk:
         return hex_text + "…" if len(slice_bytes) > MAX_INSPECT_HEX_BYTES else hex_text
 
     def line(self, start, end, path, description, preview):
+        """Append one inspected member line (offset span, path, description, optional preview and hex) to the report."""
         if self.capped:
             return
         if self.lines >= MAX_INSPECT_LINES:
@@ -424,6 +425,7 @@ class _InspectWalk:
         self.output += text + "\n"
 
     def marker(self, path, note):
+        """Append a marker line to the inspection report."""
         if self.capped:
             return
         if self.lines >= MAX_INSPECT_LINES:
@@ -434,6 +436,7 @@ class _InspectWalk:
         self.output += f"----..----  {path} : <{note}>\n"
 
     def plan(self, plan, path, depth):
+        """Walk a model/union plan at the current offset, appending inspected entries and advancing the cursor."""
         if depth > self._options.max_depth:
             raise _FatalInspectError(
                 f"Maximum deserialization depth {self._options.max_depth} exceeded at '{path}'. "
