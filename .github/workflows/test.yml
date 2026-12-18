@@ -6,10 +6,18 @@ on:
 
 jobs:
   python:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
-        python-version: ["3.9", "3.12"]
+        include:
+          # CPython 3.9 has no builds for Ubuntu 24.04 in the setup-python
+          # manifest ("The version '3.9' ... was not found for Ubuntu
+          # 24.04"), so the 3.9 leg stays on ubuntu-22.04 where it exists.
+          - python-version: "3.9"
+            os: ubuntu-22.04
+          - python-version: "3.12"
+            os: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
