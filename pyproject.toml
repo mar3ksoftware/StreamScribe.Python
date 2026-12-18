@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "streamscribe"
+version = "3.0.0"
+description = "Schema-driven binary serialization for Python — byte-compatible with the .NET implementation (docs/WIRE-SPEC.md)."
+readme = "README.md"
+license = "GPL-3.0-only"
+requires-python = ">=3.9"
+authors = [{ name = "mar3ksoftware" }]
+keywords = ["serialization", "binary", "wire-format", "streamscribe"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: OS Independent",
+]
+
+[project.optional-dependencies]
+brotli = ["brotli"]
+dev = ["build>=1.0", "twine>=5.0"]
+
+[project.urls]
+Homepage = "https://github.com/mar3ksoftware/StreamScribe.Python"
+Repository = "https://github.com/mar3ksoftware/StreamScribe.Python"
+Issues = "https://github.com/mar3ksoftware/StreamScribe.Python/issues"
+
+[tool.setuptools]
+packages = ["streamscribe"]

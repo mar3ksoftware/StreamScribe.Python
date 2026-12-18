@@ -1,0 +1,275 @@
+"""Message framing and tagged envelopes (WIRE-SPEC section 14): 4-byte
+little-endian length-prefixed frames, and strictly-increasing
+tag + length + payload envelopes for independently versioned fields."""
+
+import inspect as _inspect
+
+from .errors import DEFAULT_MAX_ARRAY_LENGTH, ScribeFormatError, TruncatedInputError
+from .model import _options_max_length, deserialize, serialize
+from .reader import WireReader
+from .writer import WireWriter
+
+
+def write_message_frame(writer, payload):
+    """Writes one frame: UInt32LE payload length + payload."""
+    writer.write_uint32(len(payload), "little")
+    writer.write_bytes(payload)
+
+
+def read_message_frames(data, options=None):
+    """Reads all frames until a clean end of input. Frame lengths are capped at
+    max_array_length (default 1,000,000); truncated headers/payloads throw."""
+    reader = WireReader(data, _options_max_length(options))
+    frames = []
+    while not reader.at_end:
+        length = reader.check_length(reader.read_uint32("little"))
+        frames.append(reader.read_bytes_exact(length))
+    return frames
+
+
+class TaggedOptions:
+    """Options for tagged envelopes.
+
+    - known_tags: tags that are known (returned); unknown tags are validated
+      and skipped. Omit = return all.
+    - reserved_tags: retired tags; writers refuse them, readers skip them
+      like unknown entries.
+    - max_message_length: whole-message cap (bytes). Readers enforce it when supplied.
+    """
+
+    def __init__(self, known_tags=None, reserved_tags=None, max_message_length=None):
+        self.known_tags = known_tags
+        self.reserved_tags = reserved_tags
+        self.max_message_length = max_message_length
+
+
+def write_tagged(entries, options=None, **kwargs):
+    """Writes a tagged envelope: entries of UInt32LE tag + UInt32LE length +
+    payload, sorted by strictly increasing tag. Tag 0 is reserved.
+
+    ``entries`` is an iterable of ``(tag, payload_bytes)`` pairs. Options may
+    be passed as a ``TaggedOptions`` or as keywords (``reserved_tags=…``,
+    ``max_message_length=…``)."""
+    if kwargs:
+        options = TaggedOptions(
+            reserved_tags=kwargs.get("reserved_tags"),
+            max_message_length=kwargs.get("max_message_length"),
+        )
+    reserved = set(options.reserved_tags or []) if options is not None else set()
+    max_len = options.max_message_length if options is not None else None
+    lst = sorted(entries, key=lambda e: e[0])
+    writer = WireWriter()
+    prev = 0
+    for tag, payload in lst:
+        if not isinstance(tag, int) or isinstance(tag, bool) or tag <= 0:
+            raise ScribeFormatError(f"Tagged envelope tag must be a positive integer, got {tag}.")
+        if tag in reserved:
+            raise ScribeFormatError(f"Tagged envelope tag {tag} is reserved (retired) and cannot be written.")
+        if tag <= prev:
+            raise ScribeFormatError(
+                f"Tagged envelope tags must be strictly increasing (tag {tag} after {prev})."
+            )
+        prev = tag
+        writer.write_uint32(tag, "little")
+        writer.write_uint32(len(payload), "little")
+        writer.write_bytes(payload)
+    data = writer.to_bytes()
+    if max_len is not None and len(data) > max_len:
+        raise ScribeFormatError(
+            f"Tagged envelope of {len(data)} byte(s) exceeds the maximum message length {max_len}."
+        )
+    return data
+
+
+def read_tagged(data, options=None, **kwargs):
+    """Reads a tagged envelope into a dict of tag -> payload (copies). Known tags
+    are returned (all tags when ``known_tags`` is omitted); unknown and reserved
+    entries are validated and skipped. Truncated input throws. Options may be
+    passed as a ``TaggedOptions`` or as keywords (``known_tags=…``,
+    ``reserved_tags=…``, ``max_message_length=…``)."""
+    if kwargs:
+        options = TaggedOptions(
+            known_tags=kwargs.get("known_tags"),
+            reserved_tags=kwargs.get("reserved_tags"),
+            max_message_length=kwargs.get("max_message_length"),
+        )
+    data = bytes(data)
+    if options is not None and options.max_message_length is not None and len(data) > options.max_message_length:
+        raise ScribeFormatError(
+            f"Tagged envelope of {len(data)} byte(s) exceeds the maximum message length {options.max_message_length}."
+        )
+    known = None if (options is None or options.known_tags is None) else set(options.known_tags)
+    reserved = set(options.reserved_tags or []) if options is not None else set()
+    if known is not None:
+        for tag in known:
+            if tag in reserved:
+                raise ScribeFormatError(f"Tagged envelope tag {tag} is both known and reserved.")
+    reader = WireReader(data)
+    out = {}
+    prev = 0
+    while not reader.at_end:
+        tag = reader.read_uint32("little")
+        length = reader.read_uint32("little")
+        if tag == 0:
+            raise ScribeFormatError("Tagged envelope tag 0 is reserved.")
+        if tag <= prev:
+            raise ScribeFormatError(
+                f"Tagged envelope tags must be strictly increasing (tag {tag} after {prev})."
+            )
+        prev = tag
+        payload = reader.read_bytes_exact(length)
+        if tag in reserved:
+            continue
+        if known is None or tag in known:
+            out[tag] = payload
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Async chunk framing (mirrors ScribeFraming's stream APIs in .NET): frames
+# are pulled from any async (or sync) iterable of bytes chunks — sockets,
+# files, test generators — and pushed to a chunk sink. Single-frame reads
+# consume the iterator they were given; use the generators for long-lived
+# streams.
+# ---------------------------------------------------------------------------
+
+
+class _SyncToAsyncIterator:
+    def __init__(self, sync_iterator):
+        self._it = sync_iterator
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        try:
+            return next(self._it)
+        except StopIteration:
+            raise StopAsyncIteration
+
+    async def aclose(self):
+        close = getattr(self._it, "close", None)
+        if close is not None:
+            close()
+
+
+def _to_async_iterator(source):
+    if hasattr(source, "__aiter__"):
+        return source.__aiter__()
+    return _SyncToAsyncIterator(iter(source))
+
+
+async def _maybe_await(value):
+    if _inspect.isawaitable(value):
+        return await value
+    return value
+
+
+class _ChunkReader:
+    def __init__(self, iterator):
+        self._it = iterator
+        self._buf = b""
+        self._pos = 0
+        self._done = False
+
+    @property
+    def _buffered(self):
+        return len(self._buf) - self._pos
+
+    async def _fill_until(self, count):
+        while self._buffered < count and not self._done:
+            try:
+                value = await self._it.__anext__()
+            except StopAsyncIteration:
+                self._done = True
+                break
+            if len(value) == 0:
+                continue
+            self._buf = self._buf[self._pos:] + bytes(value)
+            self._pos = 0
+        return self._buffered >= count
+
+    async def _read_exact(self, count, what):
+        if not await self._fill_until(count):
+            raise TruncatedInputError(
+                f"Truncated input: {what} ends after {self._buffered} of {count} byte(s)."
+            )
+        out = self._buf[self._pos:self._pos + count]
+        self._pos += count
+        if self._pos == len(self._buf):
+            self._buf = b""
+            self._pos = 0
+        return out
+
+    async def read_frame(self, max_length):
+        """Reads one frame, or None on clean end of input at a frame boundary."""
+        if not await self._fill_until(4):
+            if self._buffered == 0:
+                return None
+            raise TruncatedInputError(
+                f"Truncated input: frame header ends after {self._buffered} byte(s)."
+            )
+        header = await self._read_exact(4, "frame header")
+        length = int.from_bytes(header, "little")
+        if length > max_length:
+            raise ScribeFormatError(f"Length {length} exceeds the maximum of {max_length} (MaxArrayLength).")
+        return await self._read_exact(length, "frame payload")
+
+    async def close(self):
+        aclose = getattr(self._it, "aclose", None)
+        if aclose is not None:
+            await _maybe_await(aclose())
+            return
+        close = getattr(self._it, "close", None)
+        if close is not None:
+            await _maybe_await(close())
+
+
+async def write_message_frame_async(sink, payload):
+    """Writes one length-prefixed frame (payload bytes) to a chunk sink.
+    The sink may be a plain callable or a coroutine function."""
+    writer = WireWriter()
+    write_message_frame(writer, payload)
+    await _maybe_await(sink(writer.to_bytes()))
+
+
+async def write_message_async(sink, model, value, options=None):
+    """Serializes a model and writes it as one length-prefixed frame (ScribeFraming.WriteMessageAsync)."""
+    await write_message_frame_async(sink, serialize(model, value, options))
+
+
+async def read_message_frame_async(source, options=None):
+    """Reads exactly one frame from a chunk source. Throws TruncatedInputError on clean EOF or truncation."""
+    reader = _ChunkReader(_to_async_iterator(source))
+    try:
+        frame = await reader.read_frame(_options_max_length(options))
+        if frame is None:
+            raise TruncatedInputError("Truncated input: stream ended before a frame header.")
+        return frame
+    finally:
+        await reader.close()
+
+
+async def read_message_async(source, model, options=None):
+    """Reads the first frame from a chunk source and deserializes it as a model (ScribeFraming.ReadMessageAsync)."""
+    payload = await read_message_frame_async(source, options)
+    return deserialize(model, payload, options)
+
+
+async def read_message_frames_async(source, options=None):
+    """Yields frames from a chunk source until a clean end of input (ScribeFraming.ReadMessagesAsync over payloads)."""
+    reader = _ChunkReader(_to_async_iterator(source))
+    try:
+        while True:
+            frame = await reader.read_frame(_options_max_length(options))
+            if frame is None:
+                return
+            yield frame
+    finally:
+        await reader.close()
+
+
+async def read_messages_async(source, model, options=None):
+    """Yields deserialized models from a chunk source until a clean end of input (ScribeFraming.ReadMessagesAsync)."""
+    async for payload in read_message_frames_async(source, options):
+        yield deserialize(model, payload, options)

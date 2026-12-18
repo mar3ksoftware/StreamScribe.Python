@@ -1,0 +1,18 @@
+# StreamScribe (Python) — requirements for working from a checkout of this repo.
+#
+# The published `streamscribe` package has NO runtime dependencies beyond the
+# Python >= 3.9 standard library. Dependency metadata lives in pyproject.toml
+# ([project] and [project.optional-dependencies]); this file only exists so a
+# fresh clone can be set up with one command:
+#
+#   python -m venv .venv            # then activate it (see README "Build and test")
+#   pip install -r requirements.txt
+#
+# It installs this checkout in editable mode, with the optional Brotli extra
+# (enables the Brotli converter and its test).
+#
+# Once `streamscribe` is published on PyPI, consumers do not need this file:
+#   pip install streamscribe            # library only
+#   pip install "streamscribe[brotli]"  # library + Brotli converter support
+
+-e .[brotli]

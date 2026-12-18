@@ -1,0 +1,18 @@
+# StreamScribe (Python) — development requirements.
+#
+# Everything needed to develop, test, build, and publish this repo from a
+# checkout. Install into a virtual environment (see README "Build and test"):
+#
+#   python -m venv .venv            # then activate it
+#   pip install -r requirements-dev.txt
+#   python -m unittest discover -s tests -v
+#
+# This installs the package editable with both extras (brotli + dev). The dev
+# extra is declared once in pyproject.toml ([project.optional-dependencies].dev)
+# and pulls in the build/publishing tools:
+#   build  — `python -m build` (wheel + sdist)
+#   twine  — `twine upload dist/*` (PyPI publication, maintainer step)
+#
+# The test suite itself uses only the standard library (`unittest`).
+
+-e .[dev,brotli]

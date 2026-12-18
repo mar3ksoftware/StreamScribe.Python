@@ -1,0 +1,7 @@
+
+[brotli]
+brotli
+
+[dev]
+build>=1.0
+twine>=5.0
