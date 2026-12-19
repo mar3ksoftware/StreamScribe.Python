@@ -181,10 +181,11 @@ def to_json_schema(model):
         out += _object_schema(model)
     if defs:
         ordered = sorted(defs.values(), key=lambda m: m.name)
-        out += ',"$defs":{' + ",".join(
-            f'{_json_string(_short_name(m.name))}:{{{'"type":"object","properties":{}' if _is_union_def(m) else _object_schema(m)}}}'
-            for m in ordered
-        ) + "}"
+        defs_parts = []
+        for m in ordered:
+            body = '{"type":"object","properties":{}}' if _is_union_def(m) else _object_schema(m)
+            defs_parts.append(f'{_json_string(_short_name(m.name))}:{{{body}}}')
+        out += ',"$defs":{' + ",".join(defs_parts) + "}"
     out += "}"
     return out
 

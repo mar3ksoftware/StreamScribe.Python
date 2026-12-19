@@ -6,6 +6,14 @@ is frozen and shared with the .NET implementation (see the
 in the .NET repo); this port never changes it independently. Golden vectors in
 `fixtures/golden/` (copied from the .NET repo) guard byte compatibility.
 
+## 3.1.1
+
+- Bugfix: the package failed to import on Python 3.9–3.11 with a
+  `SyntaxError` in `streamscribe/schema.py` (a backslash-escaped quote
+  inside an f-string expression, only legal on Python 3.12+). Rewrote the
+  expression without the escape. No wire-format or API change; output is
+  identical. Verified on CPython 3.9 and modern Python.
+
 ## 3.1.0
 
 - Framing: configurable frame length prefix. `FramingOptions.length_prefix`
