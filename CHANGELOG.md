@@ -6,6 +6,22 @@ is frozen and shared with the .NET implementation (see the
 in the .NET repo); this port never changes it independently. Golden vectors in
 `fixtures/golden/` (copied from the .NET repo) guard byte compatibility.
 
+## 3.2.0
+
+- Scanners and structured inspect (parity with .NET 3.2.0):
+  ``scan_frames(data, framing=None)`` reports each frame's index/offset/
+  header length/payload offset/declared length/truncated state
+  (``FrameInfo``) without decoding payloads and never throws on malformed
+  input; ``scan_tagged_fields(data)`` does the same for one tagged envelope
+  (``TaggedFieldInfo``: tag, spans, truncated/out-of-order flags);
+  ``inspect_entries(model, data)`` returns the structured rows behind
+  ``inspect`` (``InspectEntry``: ``offset``/``end_offset``/``path``/
+  ``description``/``preview``/``is_marker``) for renderers that need data
+  instead of the text dump. The text dump is unchanged.
+- Annotated model generators complete the matrix (parity with .NET 3.2.0):
+  ``to_go_model`` (`scribe`-tagged Go structs) joins ``to_python_model`` /
+  ``to_typescript_model``, mirroring ``ScribeSchema.ToGoModel``.
+
 ## 3.1.1
 
 - Bugfix: the package failed to import on Python 3.9–3.11 with a

@@ -57,7 +57,7 @@ from .dataclass_adapter import (
     scribe_model,
     serialize_dataclass,
 )
-from .debug import baselines_match, dump_baseline, inspect, verify_baseline
+from .debug import InspectEntry, baselines_match, dump_baseline, inspect, inspect_entries, verify_baseline
 from .decimal import decimal_from_bits, decimal_to_bits, decimal_to_string
 from .errors import (
     DEFAULT_MAX_ARRAY_LENGTH,
@@ -70,7 +70,9 @@ from .errors import (
 )
 from .float16 import float16_from_bits, float16_to_bits
 from .framing import (
+    FrameInfo,
     FramingOptions,
+    TaggedFieldInfo,
     TaggedOptions,
     read_message_async,
     read_message_frame_async,
@@ -78,6 +80,8 @@ from .framing import (
     read_message_frames_async,
     read_messages_async,
     read_tagged,
+    scan_frames,
+    scan_tagged_fields,
     write_message_async,
     write_message_frame,
     write_message_frame_async,
@@ -106,7 +110,7 @@ from .options import ResolvedOptions, resolve_options
 from .pointer import IInteractivePointer, InteractivePointer
 from .primitives import DateTimeOffset, default_value_for
 from .reader import WireReader
-from .schema import to_json_schema, to_typescript
+from .schema import to_csharp, to_dart, to_go, to_go_model, to_json_schema, to_kotlin, to_proto, to_python, to_python_model, to_rust, to_typescript, to_typescript_model
 from .stream import (
     IImmutableStream,
     IMutableStream,
@@ -140,7 +144,7 @@ from .types import (
 from .unions import deserialize_union, serialize_union
 from .writer import WireWriter
 
-__version__ = "3.1.1"
+__version__ = "3.2.0"
 
 __all__ = [
     # errors & options
@@ -170,8 +174,9 @@ __all__ = [
     "serialize_dataclass", "deserialize_dataclass", "dict_to_instance",
     # layout / schema / debug
     "layout_hash", "fingerprint", "ensure_compatible", "dump_layout",
-    "to_json_schema", "to_typescript",
+    "to_json_schema", "to_typescript", "to_python", "to_go", "to_go_model", "to_rust", "to_dart", "to_kotlin", "to_csharp", "to_proto", "to_typescript_model", "to_python_model",
     "dump_baseline", "verify_baseline", "baselines_match", "inspect",
+    "inspect_entries", "InspectEntry",
     # converters
     "crc32_converter", "Crc32Converter",
     "lz4_converter", "make_lz4_converter", "decode_lz4_block", "encode_lz4_block",
@@ -182,7 +187,8 @@ __all__ = [
     "IMutableStream", "IImmutableStream", "IStreamBuilder",
     "create_mutable_stream", "create_immutable_stream", "create_stream_builder",
     # framing
-    "FramingOptions", "TaggedOptions",
+    "FramingOptions", "TaggedOptions", "FrameInfo", "TaggedFieldInfo",
+    "scan_frames", "scan_tagged_fields",
     "write_message_frame", "read_message_frames",
     "write_tagged", "read_tagged",
     "write_message_frame_async", "write_message_async",
