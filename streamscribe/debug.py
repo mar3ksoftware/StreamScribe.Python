@@ -5,6 +5,7 @@ hex-dump that decodes bytes member by member with byte spans."""
 import re
 import uuid
 from collections import deque
+from typing import Optional
 from dataclasses import dataclass, field as dc_field
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
@@ -388,9 +389,29 @@ def _is_scalar_type(type_name):
     return type_name not in _NON_SCALAR_TYPES
 
 
+@dataclass
+class InspectEntry:
+    """One structured row of an inspect walk: a decoded member (or a marker
+    for absent/truncated data) with its byte span in the inspected buffer.
+
+    The data behind ``inspect``'s text dump, for callers that render, filter,
+    or navigate the decode themselves. Spans are half-open
+    ``[offset, end_offset)`` ranges; nested members repeat the parent span or
+    their own sub-range exactly as the text dump reports them.
+    """
+
+    offset: int
+    end_offset: int
+    path: str
+    description: str
+    preview: Optional[str] = None
+    is_marker: bool = False
+
+
 class _InspectWalk:
     def __init__(self, reader, data, options):
         self.output = ""
+        self.entries = []
         self.lines = 0
         self.capped = False
         self._reader = reader
@@ -414,8 +435,10 @@ class _InspectWalk:
         if self.lines >= MAX_INSPECT_LINES:
             self.capped = True
             self.output += "<... truncated: too many entries>\n"
+            self.entries.append(InspectEntry(-1, -1, "", "truncated: too many entries", None, True))
             return
         self.lines += 1
+        self.entries.append(InspectEntry(start, end, path, description, preview, False))
         text = f"{start:04x}..{end:04x}  {path} : {description}"
         if preview is not None:
             text += f" = {preview}"
@@ -431,8 +454,10 @@ class _InspectWalk:
         if self.lines >= MAX_INSPECT_LINES:
             self.capped = True
             self.output += "<... truncated: too many entries>\n"
+            self.entries.append(InspectEntry(-1, -1, "", "truncated: too many entries", None, True))
             return
         self.lines += 1
+        self.entries.append(InspectEntry(-1, -1, path, note, None, True))
         self.output += f"----..----  {path} : <{note}>\n"
 
     def plan(self, plan, path, depth):
@@ -704,12 +729,8 @@ def _describe_element(field, model):
     return CLR_SHORT[underlying_of(el)]
 
 
-def inspect(model, data, options=None):
-    """Decodes ``data`` as ``model`` and describes every member's byte span, encoding
-    and decoded value (annotated hex-dump, LF endings, no trailing newline).
-    Absent Optional/When members appear as ``<absent: ...>`` markers; truncated or
-    malformed input ends the dump with a ``<truncated: ...>`` / ``<malformed: ...>``
-    marker instead of throwing. Unknown union tags and depth-cap violations throw."""
+def _inspect_walk(model, data, options=None):
+    """Runs the inspect walk and returns the completed walk (text + entries)."""
     model = _resolve_plan(model)
     data = bytes(data)
     opts = resolve_options(options)
@@ -731,4 +752,24 @@ def inspect(model, data, options=None):
         incomplete = True
     if not incomplete and not walk.capped and reader.remaining > 0:
         walk.line(reader.position, len(data), f"{label}.<end>", f"trailing {reader.remaining} byte(s) ignored", None)
+    return walk
+
+
+def inspect(model, data, options=None):
+    """Decodes ``data`` as ``model`` and describes every member's byte span, encoding
+    and decoded value (annotated hex-dump, LF endings, no trailing newline).
+    Absent Optional/When members appear as ``<absent: ...>`` markers; truncated or
+    malformed input ends the dump with a ``<truncated: ...>`` / ``<malformed: ...>``
+    marker instead of throwing. Unknown union tags and depth-cap violations throw."""
+    walk = _inspect_walk(model, data, options)
     return walk.output.rstrip("\r\n")
+
+
+def inspect_entries(model, data, options=None):
+    """Decodes ``data`` as ``model`` and returns the structured equivalent of
+    ``inspect``: one ``InspectEntry`` per member, in stream order, with
+    ``offset``/``end_offset`` byte spans (-1 for markers), ``path``,
+    ``description``, ``preview`` and ``is_marker``. Text rendering and error
+    behavior are identical to ``inspect``."""
+    walk = _inspect_walk(model, data, options)
+    return list(walk.entries)

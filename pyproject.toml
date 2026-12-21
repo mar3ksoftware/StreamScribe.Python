@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "streamscribe"
-version = "3.1.1"
+version = "3.2.0"
 description = "Schema-driven binary serialization for Python — byte-compatible with the .NET implementation (docs/WIRE-SPEC.md)."
 readme = "README.md"
 license = "GPL-3.0-only"

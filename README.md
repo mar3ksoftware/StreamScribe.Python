@@ -510,6 +510,13 @@ compares two saved baselines ignoring line order and comments.
 encoding/framing description and decoded value, with `<absent: …>` markers for
 skipped optional/when members and `<truncated: …>`/`<malformed: …>` endings instead of
 exceptions for damaged input (unknown union tags and depth-cap violations still throw).
+`inspect_entries(model, data)` returns the same walk as data (`InspectEntry`:
+`offset`/`end_offset`/`path`/`description`/`preview`/`is_marker`, markers at `-1`)
+for custom renderers such as hex viewers. `scan_frames(data, framing=None)` and
+`scan_tagged_fields(data)` are the diagnostic scanners behind capture tooling:
+they report offsets, header sizes, and declared lengths (`FrameInfo` /
+`TaggedFieldInfo`), flag a truncated (or, for tagged, out-of-order) final entry,
+and never raise on malformed input.
 
 ### Exporting schemas
 
@@ -546,7 +553,7 @@ counterpart (see the [name mapping](#name-mapping-from-net)):
 | `BitPack`, `*BitwiseExtensions`, `MemoryPartitioner`/`MemoryChunk`, `IInteractivePointer` | `pack_uint32`…, `clear_bit`…, `generate_chunks`…, `InteractivePointer` — full parity |
 | Converters (CRC32, LZ4, Brotli, named registry) | `crc32_converter`, `lz4_converter`, `brotli_converter`, `register_converter` — full parity (see codec note below) |
 | Framing, tagged envelopes, handshake (`ScribeProtocol`) | sync + async-chunk framing, `write_tagged`/`read_tagged`, `layout_hash`/`fingerprint`/`ensure_compatible` — full parity |
-| Diagnostics (`ScribeDebug`: layout, hash, baseline, inspect), `ScribeSchema` | `dump_layout`, `layout_hash`, `dump_baseline`/`verify_baseline`/`baselines_match`, `inspect`, `to_json_schema`/`to_typescript` — full parity |
+| Diagnostics (`ScribeDebug`: layout, hash, baseline, inspect), `ScribeSchema` | `dump_layout`, `layout_hash`, `dump_baseline`/`verify_baseline`/`baselines_match`, `inspect`/`inspect_entries`, `scan_frames`/`scan_tagged_fields`, `to_json_schema`/`to_typescript`/`to_python`/`to_go`/`to_rust`/`to_dart`/`to_kotlin` — full parity |
 | Source generator + analyzer + code fixes (compile-time layer, SS1001–SS1016) | **Not ported, by platform shape** — Python has no Roslyn; models are data definitions (or dataclasses) validated at `define_model`/decoration time. There is no compile-time enforcement to mirror. |
 | `streamscribe` CLI tool | **Not ported as a binary** — its operations (inspect/schema/baseline/handshake) are library functions above; wrap them in your own script/CI step. |
 | `IBufferWriter<byte>` / span-pinning fast paths (`SerializeToSpan`, `TrySerializeToSpan`, `Deserialize<T>(ReadOnlySpan)`) | **Adapted** — Python has no caller-owned spans to pin into; `serialize` returns fresh `bytes`, `deserialize` accepts any bytes-like, and `read_bytes_memory` is a plain slice. `GetSerializedSize` maps to `serialized_size` (allocates; see above). |
@@ -590,7 +597,7 @@ Remaining by-platform-shape notes:
   `deserialize_dataclass`, `dict_to_instance`
 - **Diagnostics**: `dump_layout`, `layout_hash`, `fingerprint`, `ensure_compatible`,
   `dump_baseline`, `verify_baseline`, `baselines_match`, `inspect`
-- **Schema export**: `to_json_schema`, `to_typescript`
+- **Schema export**: `to_json_schema`, `to_typescript`, `to_python`, `to_go`, `to_rust`, `to_dart`, `to_kotlin`, `to_csharp`, `to_proto`, `to_typescript_model`, `to_python_model`, `to_go_model` (annotated model definitions)
 - **Low-level codecs**: `crc32`, `crc32c`/`crc32_castagnoli`, `encode_lz4_block`,
   `decode_lz4_block`, `float16_from_bits`/`float16_to_bits`, `decimal_from_bits`/`decimal_to_bits`/`decimal_to_string`,
   `guid_to_bytes`/`guid_from_bytes`/`guid_to_uuid`, `encode_text`/`decode_text`/`decode_fixed_text`,
@@ -682,7 +689,7 @@ streamscribe/
   pointer.py       InteractivePointer
   stream.py        MutableStream / ImmutableStream / StreamBuilder
   layout.py        layout hash, fingerprint, handshake, dump_layout
-  schema.py        JSON Schema + TypeScript export
+  schema.py        JSON/TS/Python/Go/Rust/Dart/Kotlin/C#/proto export
   debug.py         wire baselines + inspect
   dataclass_adapter.py  @scribe_model dataclass adapter
   __init__.py      public re-exports

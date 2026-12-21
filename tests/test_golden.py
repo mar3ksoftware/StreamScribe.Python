@@ -54,6 +54,7 @@ from streamscribe import (
     guid_from_bytes,
     guid_to_bytes,
     inspect,
+    inspect_entries,
     layout_hash,
     lz4_converter,
     mask_uint32,
@@ -65,6 +66,8 @@ from streamscribe import (
     read_messages_async,
     read_object,
     read_tagged,
+    scan_frames,
+    scan_tagged_fields,
     register_converter,
     serialize,
     serialize_union,
@@ -903,5 +906,185 @@ class AsyncFraming(unittest.TestCase):
         run_async(scenario())
 
 
+class ScannersAndInspectEntries(unittest.TestCase):
+    def _frame(self, payload):
+        writer = WireWriter()
+        write_message_frame(writer, bytes(payload))
+        return writer.to_bytes()
+
+    def test_scan_frames(self):
+        both = self._frame([1, 2, 3]) + self._frame([4])
+        frames = scan_frames(both)
+        self.assertEqual(len(frames), 2)
+        first = frames[0]
+        self.assertEqual(
+            (first.index, first.offset, first.header_length, first.payload_offset,
+             first.declared_length, first.total_length, first.is_truncated),
+            (0, 0, 4, 4, 3, 7, False),
+        )
+        self.assertEqual(frames[1].offset, 7)
+        self.assertEqual(frames[1].declared_length, 1)
+        self.assertFalse(frames[1].is_truncated)
+
+        cut_payload = scan_frames(both[:6])
+        self.assertEqual(len(cut_payload), 1)
+        self.assertTrue(cut_payload[0].is_truncated)
+        self.assertEqual(cut_payload[0].declared_length, 3)
+
+        cut_header = scan_frames(self._frame([9])[:3])
+        self.assertEqual(len(cut_header), 1)
+        self.assertTrue(cut_header[0].is_truncated)
+        self.assertEqual(cut_header[0].header_length, 3)
+        self.assertEqual(cut_header[0].declared_length, 0)
+        self.assertEqual(scan_frames(b""), [])
+
+        from streamscribe import FramingOptions
+        be = scan_frames(bytes([0x00, 0x03, 9, 8, 7]), framing=FramingOptions(length_prefix="u16", endian="big"))
+        self.assertEqual(len(be), 1)
+        self.assertEqual(be[0].header_length, 2)
+        self.assertEqual(be[0].declared_length, 3)
+        self.assertFalse(be[0].is_truncated)
+
+    def test_scan_tagged_fields(self):
+        data = write_tagged([(1, b"\xaa"), (3, b"\xbb\xcc")])
+        fields = scan_tagged_fields(data)
+        self.assertEqual(len(fields), 2)
+        first = fields[0]
+        self.assertEqual(
+            (first.index, first.tag, first.offset, first.header_length, first.payload_offset,
+             first.declared_length, first.is_truncated, first.is_out_of_order),
+            (0, 1, 0, 8, 8, 1, False, False),
+        )
+        self.assertEqual(fields[1].tag, 3)
+        self.assertEqual(fields[1].offset, 9)
+        self.assertEqual(fields[1].declared_length, 2)
+
+        writer = WireWriter()
+        writer.write_uint32(3, "little")
+        writer.write_uint32(1, "little")
+        writer.write_uint8(7)
+        writer.write_uint32(2, "little")
+        writer.write_uint32(1, "little")
+        writer.write_uint8(8)
+        oo = scan_tagged_fields(writer.to_bytes())
+        self.assertEqual(len(oo), 2)
+        self.assertEqual(oo[1].tag, 2)
+        self.assertTrue(oo[1].is_out_of_order)
+
+        cut = scan_tagged_fields(data[:18])
+        self.assertEqual(len(cut), 2)
+        self.assertTrue(cut[1].is_truncated)
+        self.assertEqual(cut[1].declared_length, 2)
+        self.assertEqual(scan_tagged_fields(b""), [])
+
+    def test_inspect_entries(self):
+        data = serialize(GoldenPrimitives, {"A": 42, "B": 5, "C": 300, "D": -1, "E": "Hi", "F": True})
+        entries = inspect_entries(GoldenPrimitives, data)
+        dump = inspect(GoldenPrimitives, data)
+        self.assertEqual(len(entries), len(dump.split("\n")))
+        a = next(e for e in entries if e.path.endswith(".A"))
+        self.assertEqual((a.offset, a.end_offset, a.preview, a.is_marker), (0, 4, "42", False))
+        self.assertIn("Int32", a.description)
+
+        truncated = inspect_entries(GoldenPrimitives, data[:5])
+        last = truncated[-1]
+        self.assertTrue(last.is_marker)
+        self.assertTrue(last.description.startswith("truncated:"))
+        self.assertEqual(last.offset, -1)
+
+        when_model = define_model("EntriesWhen", [
+            {"name": "Armed", "order": 0, "type": "bool"},
+            {"name": "Level", "order": 1, "type": "int32", "optional": True},
+        ])
+        absent = inspect_entries(when_model, serialize(when_model, {"Armed": True, "Level": 7})[:1])
+        level = next(e for e in absent if e.path.endswith(".Level"))
+        self.assertTrue(level.is_marker)
+        self.assertTrue(level.description.startswith("absent:"))
+        self.assertEqual(level.end_offset, -1)
+
+
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_schema_langs_mirror_dotnet():
+    from streamscribe.schema import to_dart, to_go, to_kotlin, to_python, to_rust
+    from streamscribe import FieldDef, ModelDef
+    customer = ModelDef(name="SchemaCustomer", fields=[FieldDef(name="Name", order=0, type="string"), FieldDef(name="Level", order=1, type="int32", optional=True)])
+    order = ModelDef(name="SchemaOrder", fields=[FieldDef(name="Id", order=0, type="int32"), FieldDef(name="Customer", order=1, type="model", model=customer), FieldDef(name="Raw", order=2, type="bytes"), FieldDef(name="HasNote", order=3, type="bool"), FieldDef(name="Note", order=4, type="string", when="HasNote")])
+    py = to_python(order)
+    assert "Note: Optional[str]" in py and "Raw: bytes" in py
+    go = to_go(order)
+    assert "type SchemaOrder struct {" in go and "*string" in go
+    rust = to_rust(order)
+    assert "pub Note: Option<String>," in rust
+    dart = to_dart(order)
+    assert "final String? Note;" in dart and "factory SchemaOrder.fromJson" in dart
+    kotlin = to_kotlin(order)
+    assert "data class SchemaOrder(" in kotlin and "String? = null" in kotlin
+
+
+def test_schema_csharp_proto_mirror_dotnet():
+    from streamscribe.schema import to_csharp, to_proto
+    from streamscribe import FieldDef, ModelDef
+    customer = ModelDef(name="SchemaCustomer", fields=[FieldDef(name="Name", order=0, type="string"), FieldDef(name="Level", order=1, type="int32", optional=True)])
+    order = ModelDef(name="SchemaOrder", fields=[FieldDef(name="Id", order=0, type="int32"), FieldDef(name="Customer", order=1, type="model", model=customer), FieldDef(name="Raw", order=2, type="bytes", count_from="Id"), FieldDef(name="HasNote", order=3, type="bool"), FieldDef(name="Note", order=4, type="string", when="HasNote")])
+    cs = to_csharp(order)
+    assert "public sealed partial class SchemaOrder" in cs
+    assert "[ScribeField(0)] public int Id { get; set; }" in cs
+    assert "[ScribeField(2, CountFrom = nameof(Id))] public byte[] Raw { get; set; } = [];" in cs
+    assert "[ScribeField(1, Optional = true)] public int Level { get; set; }" in cs
+    styled = ModelDef(name="Styled", fields=[FieldDef(name="Amount", order=0, type="int32", format="varUInt32"), FieldDef(name="Label", order=1, type="string", length_prefix="u16", text_encoding="latin1")])
+    styled_cs = to_csharp(styled)
+    assert "[ScribeField(0, Format = ScribeFormat.VarUInt32)] public int Amount { get; set; }" in styled_cs
+    assert "[ScribeField(1, LengthPrefix = ScribeLengthPrefix.U16, TextEncoding = ScribeTextEncoding.Latin1)] public string Label { get; set; } = \"\";" in styled_cs
+    proto = to_proto(order)
+    assert 'syntax = "proto3";' in proto
+    assert "message SchemaOrder {" in proto
+    assert "optional int32 Level = 2;" in proto
+    assert "string Note = 5; // present when HasNote" in proto
+    from streamscribe.schema import to_python_model, to_typescript_model
+    pym = to_python_model(order)
+    assert "from streamscribe import scribe_field, scribe_model" in pym
+    assert "@scribe_model" in pym and "class SchemaCustomer:" in pym
+    assert "Id: int = scribe_field(order = 0)" in pym
+    assert "Customer: SchemaCustomer = scribe_field(order = 1)" in pym
+    assert 'Raw: bytes = scribe_field(order = 2, count_from = "Id")' in pym
+    assert 'Note: Optional[str] = scribe_field(order = 4, when = "HasNote")' in pym
+    assert "Level: Optional[int] = scribe_field(order = 1, optional = True)" in pym
+    tsm = to_typescript_model(order)
+    assert "export const SchemaCustomer = defineModel({" in tsm
+    assert "{ name: 'Raw', order: 2, type: 'bytes', countFrom: 'Id' }" in tsm
+    assert "{ name: 'Note', order: 4, type: 'string', when: 'HasNote' }" in tsm
+    from streamscribe.schema import to_go_model
+    gom = to_go_model(order)
+    assert "package schema" in gom
+    assert "type SchemaOrder struct {" in gom
+    assert 'Id int32 `scribe:"0"`' in gom
+    assert 'Raw []byte `scribe:"2,countfrom=Id"`' in gom
+    assert '*string `scribe:"4,when=HasNote"`' in gom
+
+
+def test_robustness_truncations_and_corruptions_stay_typed():
+    from streamscribe.errors import ScribeFormatError, TruncatedInputError
+    allowed = (ScribeFormatError, TruncatedInputError)
+    cases = [
+        (GoldenPrimitives, "G1_Primitives.bin"),
+        (GoldenCollections, "G2_Collections.bin"),
+        (GoldenBits, "G3_Bits.bin"),
+        (GoldenFraming, "G4_Framing.bin"),
+    ]
+    for model, name in cases:
+        data = vector(name)
+        for length in range(len(data)):
+            try:
+                deserialize(model, data[:length])
+            except allowed:
+                pass
+        for i in range(len(data)):
+            mutated = bytearray(data)
+            mutated[i] ^= 0xFF
+            try:
+                deserialize(model, bytes(mutated))
+            except allowed:
+                pass

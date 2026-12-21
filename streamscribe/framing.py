@@ -101,6 +101,66 @@ def read_message_frames(data, options=None, framing=None):
     return frames
 
 
+class FrameInfo:
+    """One frame found by ``scan_frames``: where a length-prefixed frame
+    starts in the scanned buffer, what its header declares, and whether the
+    buffer actually contains the whole frame.
+
+    Diagnostic counterpart of ``read_message_frames``: scanning never throws
+    on malformed input, applies no length cap, and stops after the first
+    truncated frame (always the last entry). An empty buffer yields an
+    empty list.
+    """
+
+    def __init__(self, index, offset, header_length, declared_length, is_truncated):
+        self.index = index
+        self.offset = offset
+        self.header_length = header_length
+        self.declared_length = declared_length
+        self.is_truncated = is_truncated
+
+    @property
+    def payload_offset(self):
+        """Byte offset where this frame's payload starts."""
+        return self.offset + self.header_length
+
+    @property
+    def total_length(self):
+        """Header plus declared payload; for truncated frames, what the header promised."""
+        return self.header_length + self.declared_length
+
+    def __repr__(self):
+        return (
+            f"FrameInfo(index={self.index}, offset={self.offset}, header_length={self.header_length}, "
+            f"declared_length={self.declared_length}, is_truncated={self.is_truncated})"
+        )
+
+
+def scan_frames(data, framing=None):
+    """Scans concatenated length-prefixed frames without decoding payloads.
+
+    Returns a list of ``FrameInfo`` (see the class docstring); ``framing``
+    selects the length-prefix width/byte order (default 4-byte
+    little-endian). Never throws on malformed input.
+    """
+    prefix, endian, header_size, _max_payload = _resolve_framing(framing)
+    data = bytes(data)
+    out = []
+    offset = 0
+    while offset < len(data):
+        remaining = len(data) - offset
+        if remaining < header_size:
+            out.append(FrameInfo(len(out), offset, remaining, 0, True))
+            break
+        declared = int.from_bytes(data[offset:offset + header_size], "little" if endian == "little" else "big")
+        if declared > remaining - header_size:
+            out.append(FrameInfo(len(out), offset, header_size, declared, True))
+            break
+        out.append(FrameInfo(len(out), offset, header_size, declared, False))
+        offset += header_size + declared
+    return out
+
+
 class TaggedOptions:
     """Options for tagged envelopes.
 
@@ -196,6 +256,67 @@ def read_tagged(data, options=None, **kwargs):
             continue
         if known is None or tag in known:
             out[tag] = payload
+    return out
+
+
+class TaggedFieldInfo:
+    """One tagged field found by ``scan_tagged_fields``: where the field
+    starts in the message, its tag, what its header declares, and whether
+    the message actually contains the whole field.
+
+    Diagnostic counterpart of ``read_tagged``: scanning never throws on
+    malformed input and stops after the first truncated or out-of-order
+    field (always the last entry). An empty message yields an empty list.
+    """
+
+    def __init__(self, index, tag, offset, header_length, declared_length, is_truncated, is_out_of_order):
+        self.index = index
+        self.tag = tag
+        self.offset = offset
+        self.header_length = header_length
+        self.declared_length = declared_length
+        self.is_truncated = is_truncated
+        self.is_out_of_order = is_out_of_order
+
+    @property
+    def payload_offset(self):
+        """Byte offset where this field's payload starts."""
+        return self.offset + self.header_length
+
+    def __repr__(self):
+        return (
+            f"TaggedFieldInfo(index={self.index}, tag={self.tag}, offset={self.offset}, "
+            f"header_length={self.header_length}, declared_length={self.declared_length}, "
+            f"is_truncated={self.is_truncated}, is_out_of_order={self.is_out_of_order})"
+        )
+
+
+def scan_tagged_fields(data):
+    """Scans one tagged message and reports where each field starts.
+
+    Returns a list of ``TaggedFieldInfo`` (see the class docstring). Never
+    throws on malformed input.
+    """
+    data = bytes(data)
+    out = []
+    offset = 0
+    prev = 0
+    while offset < len(data):
+        remaining = len(data) - offset
+        if remaining < 8:
+            out.append(TaggedFieldInfo(len(out), 0, offset, remaining, 0, True, False))
+            break
+        tag = int.from_bytes(data[offset:offset + 4], "little")
+        length = int.from_bytes(data[offset + 4:offset + 8], "little")
+        if tag <= prev:
+            out.append(TaggedFieldInfo(len(out), tag, offset, 8, length, False, True))
+            break
+        if length > remaining - 8:
+            out.append(TaggedFieldInfo(len(out), tag, offset, 8, length, True, False))
+            break
+        out.append(TaggedFieldInfo(len(out), tag, offset, 8, length, False, False))
+        offset += 8 + length
+        prev = tag
     return out
 
 
