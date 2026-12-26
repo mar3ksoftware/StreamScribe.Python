@@ -767,8 +767,10 @@ def to_csharp(model):
     out += "using System;\nusing System.Collections.Generic;\nusing StreamScribe.Serialization;\n\n"
     for entry in ordered:
         if _is_union_def(entry):
-            cases = ", ".join(_short_name(c["model"].name) for c in _sorted_cases(entry))
-            out += "// " + _short_name(entry.name) + " is a union of: " + cases + ". On the wire it is discriminated by tag; there is no single C# class.\n\n"
+            out += "[ScribeSerializable]\n"
+            for c in _sorted_cases(entry):
+                out += "[ScribeUnionCase(" + str(c["tag"]) + ", typeof(" + _short_name(c["model"].name) + "))]\n"
+            out += "public abstract partial class " + _short_name(entry.name) + "\n{\n}\n\n"
             continue
         out += "[ScribeSerializable]\n"
         out += "public sealed partial class " + _short_name(entry.name) + "\n{\n"

@@ -66,6 +66,16 @@ from streamscribe import (
     read_messages_async,
     read_object,
     read_tagged,
+    read_all_fields,
+    write_all_fields,
+    TaggedField,
+    compress_frame_payload,
+    decompress_frame_payload,
+    FramingOptions,
+    serialize_json,
+    deserialize_json,
+    parse_idl,
+    to_csharp,
     scan_frames,
     scan_tagged_fields,
     register_converter,
@@ -1088,3 +1098,114 @@ def test_robustness_truncations_and_corruptions_stay_typed():
                 deserialize(model, bytes(mutated))
             except allowed:
                 pass
+
+
+class Fix153Features(unittest.TestCase):
+    def test_lz4_compressed_frames(self):
+        framing = FramingOptions(compression="lz4")
+        payload = b"compressible compressible payload payload"
+        writer = WireWriter()
+        write_message_frame(writer, payload, framing)
+        write_message_frame(writer, b"", framing)
+        frames = read_message_frames(writer.to_bytes(), framing=framing)
+        self.assertEqual(frames, [payload, b""])
+        self.assertEqual(compress_frame_payload(b""), b"\x00\x00")
+        self.assertEqual(decompress_frame_payload(b"\x00\x00"), b"")
+        with self.assertRaises(ScribeFormatError):
+            decompress_frame_payload(b"\x00\x00\x09")
+        with self.assertRaises(ScribeFormatError):
+            decompress_frame_payload(compress_frame_payload(payload), 4)
+
+    def test_json_projection(self):
+        inner = define_model("JsonInner", [
+            {"name": "Note", "order": 0, "type": "string"},
+            {"name": "Score", "order": 1, "type": "float64"},
+        ])
+        ping = define_model("JsonPing", [{"name": "Seq", "order": 0, "type": "int32"}])
+        reading = define_model("JsonReading", [{"name": "Value", "order": 0, "type": "int32"}])
+        signal = UnionDef(name="JsonSignal", cases={1: ping, 2: reading})
+        outer = define_model("JsonOuter", [
+            {"name": "Id", "order": 0, "type": "int32"},
+            {"name": "Kind", "order": 1, "type": "enum", "enum_type": {"name": "JsonColor", "underlying": "byte", "values": {"Red": 1, "Blue": 2}}},
+            {"name": "Blob", "order": 2, "type": "bytes"},
+            {"name": "Inner", "order": 3, "type": "model", "model": inner},
+            {"name": "Signal", "order": 4, "type": "union", "union": signal},
+            {"name": "Tag", "order": 5, "type": "string", "optional": True},
+        ])
+        value = {
+            "Id": 42, "Kind": 2, "Blob": b"\x01\x02\xfa",
+            "Inner": {"Note": "hi", "Score": 1.5},
+            "Signal": {"tag": 2, "value": {"Value": -7}},
+            "Tag": "",
+        }
+        text = serialize_json(outer, value)
+        import json as _json
+        parsed = _json.loads(text)
+        self.assertEqual(parsed["Blob"], "AQL6")
+        self.assertEqual(parsed["Signal"], {"tag": "JsonReading", "value": {"Value": -7}})
+        self.assertNotIn("Tag", parsed)
+        back = deserialize_json(outer, text)
+        self.assertEqual(back["Id"], 42)
+        self.assertEqual(back["Blob"], b"\x01\x02\xfa")
+        self.assertEqual(back["Inner"], {"Note": "hi", "Score": 1.5})
+        self.assertEqual(back["Signal"], {"tag": 2, "value": {"Value": -7}})
+        self.assertEqual(back["Tag"], "")
+        self.assertEqual(deserialize_json(signal, serialize_json(signal, {"tag": 1, "value": {"Seq": 9}})), {"tag": 1, "value": {"Seq": 9}})
+        with self.assertRaises(ScribeFormatError):
+            serialize_json(outer, {**value, "Inner": {"Note": "x", "Score": float("inf")}})
+
+    def test_idl_parse_and_roundtrip(self):
+        doc = parse_idl("""
+            enum Color : byte { Red = 1, Blue = 2 }
+            model Inner { 0: string note; 1: float score }
+            model Ping { 0: int32 seq }
+            union Signal { 1: Ping }
+            model Outer {
+              0: int32 id
+              1: Color kind
+              2: bytes blob
+              3: Inner inner
+              4: Signal signal
+              5: list<int32> values
+              6: bool armed
+              7: uint32 flags (bitOffset=0, bitWidth=3)
+              7: uint32 mode (bitOffset=3, bitWidth=5)
+              8: int32 extra (when="armed == true")
+              9: string tail (optional)
+            }
+        """)
+        outer = next(m for m in doc["models"] if m.name == "Outer")
+        self.assertEqual(doc["enums"][0].name, "Color")
+        self.assertEqual(doc["unions"][0].name, "Signal")
+        defined = define_model(outer)
+        value = {
+            "id": 3, "kind": 2, "blob": b"\x09\x08",
+            "inner": {"note": "n", "score": 2.5},
+            "signal": {"tag": 1, "value": {"seq": 5}},
+            "values": [1, 2, 3], "armed": True, "flags": 5, "mode": 17, "extra": 33, "tail": "",
+        }
+        self.assertEqual(deserialize(defined, serialize(defined, value)), value)
+        self.assertIn("[ScribeField(0)]", to_csharp(defined))
+        self.assertIn('"Outer"', to_json_schema(defined))
+        with self.assertRaises(ScribeFormatError):
+            parse_idl("model Bad { 0: nosuchtype x }")
+        with self.assertRaises(ScribeFormatError):
+            parse_idl("model Bad { 0: int32 x (bogus=1) }")
+        with self.assertRaises(ScribeFormatError):
+            parse_idl("model Bad { 0: int32 x; 0: int32 y }")
+
+    def test_tagged_preservation(self):
+        data = write_tagged([(2, b"\x14"), (1, b"\x0a\x0b"), (9, b"\x5a")])
+        fields = read_all_fields(data)
+        self.assertEqual([f.tag for f in fields], [1, 2, 9])
+        self.assertEqual(fields[0].payload, b"\x0a\x0b")
+        rewritten = write_all_fields([
+            TaggedField(1, b"\x0a\x0b"),
+            TaggedField(2, b"\x15"),
+            TaggedField(9, b"\x5a"),
+        ])
+        self.assertEqual(read_tagged(rewritten)[2], b"\x15")
+        with self.assertRaises(ScribeFormatError):
+            write_all_fields([TaggedField(2, b""), TaggedField(1, b"")])
+        with self.assertRaises(ScribeFormatError):
+            write_all_fields([TaggedField(0, b"")])

@@ -72,8 +72,12 @@ from .float16 import float16_from_bits, float16_to_bits
 from .framing import (
     FrameInfo,
     FramingOptions,
+    TaggedField,
     TaggedFieldInfo,
     TaggedOptions,
+    compress_frame_payload,
+    decompress_frame_payload,
+    read_all_fields,
     read_message_async,
     read_message_frame_async,
     read_message_frames,
@@ -82,12 +86,15 @@ from .framing import (
     read_tagged,
     scan_frames,
     scan_tagged_fields,
+    write_all_fields,
     write_message_async,
     write_message_frame,
     write_message_frame_async,
     write_tagged,
 )
 from .guid import guid_from_bytes, guid_to_bytes, guid_to_uuid
+from .idl import parse_idl
+from .json import deserialize_json, serialize_json
 from .layout import (
     ScribeHandshakeError,
     dump_layout,
@@ -144,7 +151,7 @@ from .types import (
 from .unions import deserialize_union, serialize_union
 from .writer import WireWriter
 
-__version__ = "3.2.0"
+__version__ = "3.3.0"
 
 __all__ = [
     # errors & options
@@ -191,6 +198,10 @@ __all__ = [
     "scan_frames", "scan_tagged_fields",
     "write_message_frame", "read_message_frames",
     "write_tagged", "read_tagged",
+    "TaggedField", "read_all_fields", "write_all_fields",
+    "compress_frame_payload", "decompress_frame_payload",
+    # json / idl
+    "serialize_json", "deserialize_json", "parse_idl",
     "write_message_frame_async", "write_message_async",
     "read_message_frame_async", "read_message_async",
     "read_message_frames_async", "read_messages_async",

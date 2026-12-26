@@ -613,6 +613,22 @@ Remaining by-platform-shape notes:
 - **Types**: `ModelDef`, `FieldDef`, `TypeOptions`, `UnionDef`, `UnionValue`, `EnumDef`,
   `ScribeOptions`, `CodecContext`, `ConverterContext`, `DateTimeOffset`
 
+## 3.3.0 additions
+
+- **Frame compression**: `FramingOptions(compression="lz4")` wraps each frame
+  payload (VarUInt32 original length + VarUInt32 compressed length + LZ4
+  block) in the sync and async framing helpers; `compress_frame_payload` /
+  `decompress_frame_payload` are exported. Default remains none.
+- **JSON projection**: `serialize_json(model, value, ...)` /
+  `deserialize_json(model, json)` for model/union roots (member names,
+  `when` omitted when false, `optional` omitted at default, unions as
+  `{tag, value}`, base64 bytes, ISO string times/guids; converter members and
+  non-finite floats throw).
+- **Schema IDL**: `parse_idl(text)` parses the `.scribe` grammar into
+  `{"models", "enums", "unions"}` definitions for `serialize` and every exporter.
+- **Tagged preservation**: `read_all_fields` / `write_all_fields`
+  (+ `TaggedField`) round-trip unknown fields in wire order.
+
 ## Build and test
 
 Requires Python ≥ 3.9 (`python --version`; the `py` launcher on Windows, e.g.

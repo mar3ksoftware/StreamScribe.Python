@@ -6,6 +6,7 @@ tag + length + payload envelopes for independently versioned fields."""
 import inspect as _inspect
 
 from .errors import DEFAULT_MAX_ARRAY_LENGTH, ScribeFormatError, TruncatedInputError
+from .lz4 import decode_lz4_block, encode_lz4_block
 from .model import _options_max_length, deserialize, serialize
 from .reader import WireReader
 from .writer import WireWriter
@@ -21,38 +22,110 @@ class FramingOptions:
       byte-oriented transports whose length fields are 1 or 2 bytes. Writers
       raise ScribeFormatError when a payload exceeds the prefix maximum.
     - endian: 'little' (default) or 'big'; applies to 'u16'/'u32' prefixes.
+    - compression: 'none' (default, payloads verbatim) or 'lz4': each payload
+      is wrapped as VarUInt32 original length + VarUInt32 compressed length +
+      LZ4 block before framing (mirrors the .NET ``Compression = Lz4`` shape;
+      the frame length prefix then covers the compressed bytes).
 
     ``FramingOptions`` instances, plain dicts with ``length_prefix`` /
     ``lengthPrefix`` and ``endian`` keys, and ``None`` (the defaults) are all
     accepted wherever framing options are taken.
     """
 
-    def __init__(self, length_prefix="u32", endian="little"):
+    def __init__(self, length_prefix="u32", endian="little", compression="none"):
         self.length_prefix = length_prefix
         self.endian = endian
+        self.compression = compression
 
 
 def _resolve_framing(framing):
-    """Returns (prefix, endian, header_size, max_payload) or raises ScribeFormatError."""
+    """Returns (prefix, endian, header_size, max_payload, compression) or raises ScribeFormatError."""
     if framing is None:
-        return ("u32", "little", 4, 0xFFFFFFFF)
+        return ("u32", "little", 4, 0xFFFFFFFF, "none")
     if isinstance(framing, dict):
         prefix = framing.get("length_prefix", framing.get("lengthPrefix", "u32"))
         endian = framing.get("endian", "little")
+        compression = framing.get("compression", "none")
     else:
         prefix = getattr(framing, "length_prefix", "u32")
         endian = getattr(framing, "endian", "little")
+        compression = getattr(framing, "compression", "none")
     if prefix not in ("u8", "u16", "u32"):
         raise ScribeFormatError(f"Unknown frame length prefix {prefix!r}; expected 'u8', 'u16' or 'u32'.")
     if endian not in ("little", "big"):
         raise ScribeFormatError(f"Unknown frame length endian {endian!r}; expected 'little' or 'big'.")
+    if compression not in ("none", "lz4"):
+        raise ScribeFormatError(f"Unknown frame compression {compression!r}; expected 'none' or 'lz4'.")
     header_size = 1 if prefix == "u8" else 2 if prefix == "u16" else 4
     max_payload = 0xFF if prefix == "u8" else 0xFFFF if prefix == "u16" else 0xFFFFFFFF
-    return (prefix, endian, header_size, max_payload)
+    return (prefix, endian, header_size, max_payload, compression)
+
+
+def _framing_compression(framing):
+    """Returns 'none' or 'lz4' for the given framing options (dict or object)."""
+    if framing is None:
+        return "none"
+    if isinstance(framing, dict):
+        compression = framing.get("compression", "none")
+    else:
+        compression = getattr(framing, "compression", "none")
+    if compression not in ("none", "lz4"):
+        raise ScribeFormatError(f"Unknown frame compression {compression!r}; expected 'none' or 'lz4'.")
+    return compression
+
+
+def compress_frame_payload(payload, max_length=DEFAULT_MAX_ARRAY_LENGTH):
+    """Wraps a frame payload for LZ4 compression framing: VarUInt32 original
+    length + VarUInt32 compressed length + raw LZ4 block; an empty payload is
+    two zero prefixes. The original length is capped at ``max_length`` (the
+    MaxArrayLength cap), mirroring the .NET ``CompressFramePayload``."""
+    payload = bytes(payload)
+    if len(payload) > max_length:
+        raise ScribeFormatError(
+            f"Frame payload of {len(payload)} byte(s) exceeds the maximum of {max_length} "
+            f"(MaxArrayLength) and cannot be LZ4-compressed."
+        )
+    writer = WireWriter()
+    if len(payload) == 0:
+        writer.write_var_uint32(0)
+        writer.write_var_uint32(0)
+        return writer.to_bytes()
+    compressed = encode_lz4_block(payload)
+    writer.write_var_uint32(len(payload))
+    writer.write_var_uint32(len(compressed))
+    writer.write_bytes(compressed)
+    return writer.to_bytes()
+
+
+def decompress_frame_payload(payload, max_length=DEFAULT_MAX_ARRAY_LENGTH):
+    """Reverses :func:`compress_frame_payload`: reads the two VarUInt32
+    lengths (each capped at ``max_length``), decodes the block, and rejects
+    trailing bytes after the compressed block."""
+    reader = WireReader(bytes(payload), max_length)
+    original_length = reader.read_var_uint32()
+    compressed_length = reader.read_var_uint32()
+    if original_length > max_length:
+        raise ScribeFormatError(
+            f"Compressed frame declares an original length of {original_length} byte(s), "
+            f"which exceeds the maximum of {max_length} (MaxArrayLength)."
+        )
+    if compressed_length > max_length:
+        raise ScribeFormatError(
+            f"Compressed frame declares a compressed length of {compressed_length} byte(s), "
+            f"which exceeds the maximum of {max_length} (MaxArrayLength)."
+        )
+    if original_length == 0 and compressed_length == 0:
+        if not reader.at_end:
+            raise ScribeFormatError("Compressed frame has trailing bytes after the LZ4 block.")
+        return b""
+    compressed = reader.read_bytes_exact(compressed_length)
+    if not reader.at_end:
+        raise ScribeFormatError("Compressed frame has trailing bytes after the LZ4 block.")
+    return decode_lz4_block(compressed, original_length, max_length)
 
 
 def _check_frame_payload_length(length, resolved):
-    prefix, _endian, _header_size, max_payload = resolved
+    prefix, max_payload = resolved[0], resolved[3]
     if length > max_payload:
         raise ScribeFormatError(
             f"Frame payload is {length} bytes, which exceeds the maximum of {max_payload} bytes "
@@ -81,23 +154,28 @@ def _read_frame_length(reader, resolved):
 
 def write_message_frame(writer, payload, framing=None):
     """Writes one frame: payload-length prefix (UInt32LE by default) + payload.
-    ``framing`` is a FramingOptions or equivalent dict (see FramingOptions)."""
+    ``framing`` is a FramingOptions or equivalent dict (see FramingOptions).
+    With ``compression='lz4'`` the payload is LZ4-wrapped first."""
     resolved = _resolve_framing(framing)
-    _check_frame_payload_length(len(payload), resolved)
-    _write_frame_length(writer, len(payload), resolved)
-    writer.write_bytes(payload)
+    effective = compress_frame_payload(payload) if _framing_compression(framing) == "lz4" else bytes(payload)
+    _check_frame_payload_length(len(effective), resolved)
+    _write_frame_length(writer, len(effective), resolved)
+    writer.write_bytes(effective)
 
 
 def read_message_frames(data, options=None, framing=None):
     """Reads all frames until a clean end of input. Frame lengths are capped at
     max_array_length (default 1,000,000); truncated headers/payloads throw.
-    ``framing`` selects the length-prefix width/byte order (default UInt32LE)."""
+    ``framing`` selects the length-prefix width/byte order (default UInt32LE)
+    and optional 'lz4' compression."""
     resolved = _resolve_framing(framing)
-    reader = WireReader(data, _options_max_length(options))
+    max_length = _options_max_length(options)
+    reader = WireReader(data, max_length)
     frames = []
     while not reader.at_end:
         length = reader.check_length(_read_frame_length(reader, resolved))
-        frames.append(reader.read_bytes_exact(length))
+        raw = reader.read_bytes_exact(length)
+        frames.append(decompress_frame_payload(raw, max_length) if _framing_compression(framing) == "lz4" else raw)
     return frames
 
 
@@ -141,9 +219,12 @@ def scan_frames(data, framing=None):
 
     Returns a list of ``FrameInfo`` (see the class docstring); ``framing``
     selects the length-prefix width/byte order (default 4-byte
-    little-endian). Never throws on malformed input.
+    little-endian). With ``compression='lz4'`` the declared lengths and
+    payload slices are the compressed on-wire bytes. Never throws on
+    malformed input.
     """
-    prefix, endian, header_size, _max_payload = _resolve_framing(framing)
+    resolved = _resolve_framing(framing)
+    prefix, endian, header_size = resolved[0], resolved[1], resolved[2]
     data = bytes(data)
     out = []
     offset = 0
@@ -257,6 +338,99 @@ def read_tagged(data, options=None, **kwargs):
         if known is None or tag in known:
             out[tag] = payload
     return out
+
+
+class TaggedField:
+    """One tagged field with its payload copied out of the message: the
+    building block for preserving unknown fields across a
+    decode/rewrite round-trip (the .NET ``ScribeTaggedField`` analogue).
+
+    - tag: positive, strictly increasing tag (tag 0 is reserved).
+    - payload: payload bytes copied from the message.
+    """
+
+    def __init__(self, tag, payload):
+        self.tag = tag
+        self.payload = bytes(payload)
+
+    def __repr__(self):
+        return f"TaggedField(tag={self.tag}, payload={self.payload!r})"
+
+    def __eq__(self, other):
+        return isinstance(other, TaggedField) and self.tag == other.tag and self.payload == other.payload
+
+
+def _tagged_options(options, kwargs, fields):
+    if kwargs:
+        return TaggedOptions(**{name: kwargs.get(name) for name in fields})
+    return options
+
+
+def read_all_fields(data, options=None, **kwargs):
+    """Reads every field of a tagged message in wire order, including tags
+    this peer does not understand, as a list of :class:`TaggedField`.
+    Validation mirrors :func:`read_tagged`: strictly increasing positive
+    tags and truncation throw. Options may be a ``TaggedOptions`` or
+    keywords (``max_message_length=…``)."""
+    options = _tagged_options(options, kwargs, ("known_tags", "reserved_tags", "max_message_length"))
+    data = bytes(data)
+    if options is not None and options.max_message_length is not None and len(data) > options.max_message_length:
+        raise ScribeFormatError(
+            f"Tagged envelope of {len(data)} byte(s) exceeds the maximum message length {options.max_message_length}."
+        )
+    reader = WireReader(data)
+    out = []
+    prev = 0
+    while not reader.at_end:
+        tag = reader.read_uint32("little")
+        length = reader.read_uint32("little")
+        if tag == 0:
+            raise ScribeFormatError("Tagged envelope tag 0 is reserved.")
+        if tag <= prev:
+            raise ScribeFormatError(
+                f"Tagged envelope tags must be strictly increasing (tag {tag} after {prev})."
+            )
+        prev = tag
+        out.append(TaggedField(tag, reader.read_bytes_exact(length)))
+    return out
+
+
+def write_all_fields(fields, options=None, **kwargs):
+    """Writes tagged fields in the given order: unlike :func:`write_tagged`
+    (which sorts entries), the list is emitted exactly as provided after
+    validating strictly increasing positive tags, so unknown fields survive
+    a decode/modify/rewrite round-trip in their original positions. Tag
+    zero and reserved tags are refused. Entries may be ``TaggedField``
+    objects or ``(tag, payload)`` pairs. Options may be a ``TaggedOptions``
+    or keywords (``reserved_tags=…``, ``max_message_length=…``)."""
+    options = _tagged_options(options, kwargs, ("known_tags", "reserved_tags", "max_message_length"))
+    reserved = set(options.reserved_tags or []) if options is not None else set()
+    max_len = options.max_message_length if options is not None else None
+    writer = WireWriter()
+    prev = 0
+    for entry in fields:
+        if isinstance(entry, TaggedField):
+            tag, payload = entry.tag, entry.payload
+        else:
+            tag, payload = entry
+        if not isinstance(tag, int) or isinstance(tag, bool) or tag <= 0:
+            raise ScribeFormatError(f"Tagged envelope tag must be a positive integer, got {tag}.")
+        if tag in reserved:
+            raise ScribeFormatError(f"Tagged envelope tag {tag} is reserved (retired) and cannot be written.")
+        if tag <= prev:
+            raise ScribeFormatError(
+                f"Tagged envelope tags must be strictly increasing (tag {tag} after {prev})."
+            )
+        prev = tag
+        writer.write_uint32(tag, "little")
+        writer.write_uint32(len(payload), "little")
+        writer.write_bytes(payload)
+    data = writer.to_bytes()
+    if max_len is not None and len(data) > max_len:
+        raise ScribeFormatError(
+            f"Tagged envelope of {len(data)} byte(s) exceeds the maximum message length {max_len}."
+        )
+    return data
 
 
 class TaggedFieldInfo:
@@ -410,7 +584,10 @@ class _ChunkReader:
         length = int.from_bytes(header, resolved[1])
         if length > max_length:
             raise ScribeFormatError(f"Length {length} exceeds the maximum of {max_length} (MaxArrayLength).")
-        return await self._read_exact(length, "frame payload")
+        raw = await self._read_exact(length, "frame payload")
+        if len(resolved) > 4 and resolved[4] == "lz4":
+            return decompress_frame_payload(raw, max_length)
+        return raw
 
     async def close(self):
         """Close the underlying chunk iterator if it is closable."""
