@@ -17,7 +17,7 @@ EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 _EPOCH_0001 = datetime(1, 1, 1)
 
 
-class DateTimeOffset(NamedTuple):
+class ScribeDateTimeOffset(NamedTuple):
     """UTC ticks (int64 since 0001-01-01) + offset minutes (int16) — WIRE-SPEC section 2."""
 
     ticks: int
@@ -261,7 +261,7 @@ def default_value_for(t):
     if t.type == "datetime":
         return EPOCH
     if t.type == "datetimeoffset":
-        return DateTimeOffset(0, 0)
+        return ScribeDateTimeOffset(0, 0)
     if t.type == "decimal":
         return Decimal(0)
     if t.type == "string":

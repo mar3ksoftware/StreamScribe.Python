@@ -102,8 +102,9 @@ class DataclassAdapterTests(unittest.TestCase):
         self.assertEqual(back, value)
 
     def test_decorator_accepts_either_order(self):
-        # @scribe_model below @dataclass applies first: the adapter makes the
-        # class a dataclass itself, so both orders work.
+        # @scribe_model below @dataclass applies first (to the plain class);
+        # the adapter reads its annotations directly and the outer
+        # @dataclass generates __init__, so both orders work.
         @dataclass
         @scribe_model
         class InnerFirst:
@@ -118,6 +119,59 @@ class DataclassAdapterTests(unittest.TestCase):
             serialize_dataclass(InnerFirst(a=3)),
             serialize_dataclass(OuterFirst(a=3)),
         )
+
+    def test_slots_dataclass(self):
+        @dataclass(slots=True)
+        @scribe_model
+        class Slotted:
+            a: int = scribe_field(order=0, type="int32")
+            b: str = scribe_field(order=1)
+
+        value = Slotted(a=4, b="x")
+        back = deserialize_dataclass(Slotted, serialize_dataclass(value))
+        self.assertEqual(back, value)
+        self.assertFalse(hasattr(back, "__dict__"))
+
+    def test_frozen_dataclass(self):
+        @dataclass(frozen=True)
+        @scribe_model
+        class Frozen:
+            a: int = scribe_field(order=0, type="int32")
+            b: str = scribe_field(order=1, default="d")
+
+        value = Frozen(a=9)
+        back = deserialize_dataclass(Frozen, serialize_dataclass(value))
+        self.assertEqual(back, value)
+
+    def test_kw_only_dataclass(self):
+        @dataclass(kw_only=True)
+        @scribe_model
+        class KwOnly:
+            a: int = scribe_field(order=0, type="int32")
+            b: str = scribe_field(order=1)
+
+        value = KwOnly(a=1, b="y")
+        back = deserialize_dataclass(KwOnly, serialize_dataclass(value))
+        self.assertEqual(back, value)
+
+    def test_classvar_and_initvar_are_not_members(self):
+        import dataclasses as _dc
+        from typing import ClassVar
+
+        @dataclass
+        @scribe_model
+        class WithExtras:
+            a: int = scribe_field(order=0, type="int32")
+            label: ClassVar[str] = "not serialized"
+            temp: _dc.InitVar[int] = 0
+
+            def __post_init__(self, temp):
+                self.temp_seen = temp
+
+        names = [f.name for f in WithExtras.__scribe_model__.fields]
+        self.assertEqual(names, ["a"])
+        back = deserialize_dataclass(WithExtras, WithExtras(a=2).to_bytes())
+        self.assertEqual(back.a, 2)
 
 
 if __name__ == "__main__":

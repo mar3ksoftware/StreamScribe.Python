@@ -15,7 +15,7 @@ class ScribeFormatError(Exception):
     """Malformed wire data or an invalid model/value (FormatException in .NET)."""
 
 
-class TruncatedInputError(Exception):
+class ScribeTruncatedInputError(Exception):
     """Input ended before the value was complete (EndOfStreamException in .NET)."""
 
 

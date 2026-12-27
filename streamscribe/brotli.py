@@ -10,7 +10,7 @@ decodable by any Brotli decoder — .NET-produced streams decode here and
 vice versa."""
 
 from .errors import ScribeFormatError
-from .types import Converter
+from .types import ScribeConverter
 
 
 class BrotliCodec:
@@ -75,7 +75,7 @@ def _default_codec():
     return codec
 
 
-class _BrotliConverter(Converter):
+class _BrotliConverter(ScribeConverter):
     name = "StreamScribe.Serialization.ScribeBrotliConverter"
 
     def __init__(self, max_array_length=1_000_000, codec=None):

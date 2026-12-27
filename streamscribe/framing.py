@@ -1,18 +1,18 @@
 """Message framing and tagged envelopes (WIRE-SPEC section 14): by default
 4-byte little-endian length-prefixed frames (configurable to 1- or 2-byte
-prefixes via FramingOptions), and strictly-increasing
+prefixes via ScribeFramingOptions), and strictly-increasing
 tag + length + payload envelopes for independently versioned fields."""
 
 import inspect as _inspect
 
-from .errors import DEFAULT_MAX_ARRAY_LENGTH, ScribeFormatError, TruncatedInputError
+from .errors import DEFAULT_MAX_ARRAY_LENGTH, ScribeFormatError, ScribeTruncatedInputError
 from .lz4 import decode_lz4_block, encode_lz4_block
 from .model import _options_max_length, deserialize, serialize
 from .reader import WireReader
 from .writer import WireWriter
 
 
-class FramingOptions:
+class ScribeFramingOptions:
     """Options for message framing: the width and byte order of the
     payload-length prefix preceding each frame.
 
@@ -27,7 +27,7 @@ class FramingOptions:
       LZ4 block before framing (mirrors the .NET ``Compression = Lz4`` shape;
       the frame length prefix then covers the compressed bytes).
 
-    ``FramingOptions`` instances, plain dicts with ``length_prefix`` /
+    ``ScribeFramingOptions`` instances, plain dicts with ``length_prefix`` /
     ``lengthPrefix`` and ``endian`` keys, and ``None`` (the defaults) are all
     accepted wherever framing options are taken.
     """
@@ -129,7 +129,7 @@ def _check_frame_payload_length(length, resolved):
     if length > max_payload:
         raise ScribeFormatError(
             f"Frame payload is {length} bytes, which exceeds the maximum of {max_payload} bytes "
-            f"for a {prefix} length prefix. Use a wider length_prefix (FramingOptions)."
+            f"for a {prefix} length prefix. Use a wider length_prefix (ScribeFramingOptions)."
         )
 
 
@@ -154,7 +154,7 @@ def _read_frame_length(reader, resolved):
 
 def write_message_frame(writer, payload, framing=None):
     """Writes one frame: payload-length prefix (UInt32LE by default) + payload.
-    ``framing`` is a FramingOptions or equivalent dict (see FramingOptions).
+    ``framing`` is a ScribeFramingOptions or equivalent dict (see ScribeFramingOptions).
     With ``compression='lz4'`` the payload is LZ4-wrapped first."""
     resolved = _resolve_framing(framing)
     effective = compress_frame_payload(payload) if _framing_compression(framing) == "lz4" else bytes(payload)
@@ -179,7 +179,7 @@ def read_message_frames(data, options=None, framing=None):
     return frames
 
 
-class FrameInfo:
+class ScribeFrameInfo:
     """One frame found by ``scan_frames``: where a length-prefixed frame
     starts in the scanned buffer, what its header declares, and whether the
     buffer actually contains the whole frame.
@@ -209,7 +209,7 @@ class FrameInfo:
 
     def __repr__(self):
         return (
-            f"FrameInfo(index={self.index}, offset={self.offset}, header_length={self.header_length}, "
+            f"ScribeFrameInfo(index={self.index}, offset={self.offset}, header_length={self.header_length}, "
             f"declared_length={self.declared_length}, is_truncated={self.is_truncated})"
         )
 
@@ -217,7 +217,7 @@ class FrameInfo:
 def scan_frames(data, framing=None):
     """Scans concatenated length-prefixed frames without decoding payloads.
 
-    Returns a list of ``FrameInfo`` (see the class docstring); ``framing``
+    Returns a list of ``ScribeFrameInfo`` (see the class docstring); ``framing``
     selects the length-prefix width/byte order (default 4-byte
     little-endian). With ``compression='lz4'`` the declared lengths and
     payload slices are the compressed on-wire bytes. Never throws on
@@ -231,13 +231,13 @@ def scan_frames(data, framing=None):
     while offset < len(data):
         remaining = len(data) - offset
         if remaining < header_size:
-            out.append(FrameInfo(len(out), offset, remaining, 0, True))
+            out.append(ScribeFrameInfo(len(out), offset, remaining, 0, True))
             break
         declared = int.from_bytes(data[offset:offset + header_size], "little" if endian == "little" else "big")
         if declared > remaining - header_size:
-            out.append(FrameInfo(len(out), offset, header_size, declared, True))
+            out.append(ScribeFrameInfo(len(out), offset, header_size, declared, True))
             break
-        out.append(FrameInfo(len(out), offset, header_size, declared, False))
+        out.append(ScribeFrameInfo(len(out), offset, header_size, declared, False))
         offset += header_size + declared
     return out
 
@@ -340,7 +340,7 @@ def read_tagged(data, options=None, **kwargs):
     return out
 
 
-class TaggedField:
+class ScribeTaggedField:
     """One tagged field with its payload copied out of the message: the
     building block for preserving unknown fields across a
     decode/rewrite round-trip (the .NET ``ScribeTaggedField`` analogue).
@@ -354,10 +354,10 @@ class TaggedField:
         self.payload = bytes(payload)
 
     def __repr__(self):
-        return f"TaggedField(tag={self.tag}, payload={self.payload!r})"
+        return f"ScribeTaggedField(tag={self.tag}, payload={self.payload!r})"
 
     def __eq__(self, other):
-        return isinstance(other, TaggedField) and self.tag == other.tag and self.payload == other.payload
+        return isinstance(other, ScribeTaggedField) and self.tag == other.tag and self.payload == other.payload
 
 
 def _tagged_options(options, kwargs, fields):
@@ -368,7 +368,7 @@ def _tagged_options(options, kwargs, fields):
 
 def read_all_fields(data, options=None, **kwargs):
     """Reads every field of a tagged message in wire order, including tags
-    this peer does not understand, as a list of :class:`TaggedField`.
+    this peer does not understand, as a list of :class:`ScribeTaggedField`.
     Validation mirrors :func:`read_tagged`: strictly increasing positive
     tags and truncation throw. Options may be a ``TaggedOptions`` or
     keywords (``max_message_length=…``)."""
@@ -391,7 +391,7 @@ def read_all_fields(data, options=None, **kwargs):
                 f"Tagged envelope tags must be strictly increasing (tag {tag} after {prev})."
             )
         prev = tag
-        out.append(TaggedField(tag, reader.read_bytes_exact(length)))
+        out.append(ScribeTaggedField(tag, reader.read_bytes_exact(length)))
     return out
 
 
@@ -400,7 +400,7 @@ def write_all_fields(fields, options=None, **kwargs):
     (which sorts entries), the list is emitted exactly as provided after
     validating strictly increasing positive tags, so unknown fields survive
     a decode/modify/rewrite round-trip in their original positions. Tag
-    zero and reserved tags are refused. Entries may be ``TaggedField``
+    zero and reserved tags are refused. Entries may be ``ScribeTaggedField``
     objects or ``(tag, payload)`` pairs. Options may be a ``TaggedOptions``
     or keywords (``reserved_tags=…``, ``max_message_length=…``)."""
     options = _tagged_options(options, kwargs, ("known_tags", "reserved_tags", "max_message_length"))
@@ -409,7 +409,7 @@ def write_all_fields(fields, options=None, **kwargs):
     writer = WireWriter()
     prev = 0
     for entry in fields:
-        if isinstance(entry, TaggedField):
+        if isinstance(entry, ScribeTaggedField):
             tag, payload = entry.tag, entry.payload
         else:
             tag, payload = entry
@@ -433,7 +433,7 @@ def write_all_fields(fields, options=None, **kwargs):
     return data
 
 
-class TaggedFieldInfo:
+class ScribeTaggedFieldInfo:
     """One tagged field found by ``scan_tagged_fields``: where the field
     starts in the message, its tag, what its header declares, and whether
     the message actually contains the whole field.
@@ -459,7 +459,7 @@ class TaggedFieldInfo:
 
     def __repr__(self):
         return (
-            f"TaggedFieldInfo(index={self.index}, tag={self.tag}, offset={self.offset}, "
+            f"ScribeTaggedFieldInfo(index={self.index}, tag={self.tag}, offset={self.offset}, "
             f"header_length={self.header_length}, declared_length={self.declared_length}, "
             f"is_truncated={self.is_truncated}, is_out_of_order={self.is_out_of_order})"
         )
@@ -468,7 +468,7 @@ class TaggedFieldInfo:
 def scan_tagged_fields(data):
     """Scans one tagged message and reports where each field starts.
 
-    Returns a list of ``TaggedFieldInfo`` (see the class docstring). Never
+    Returns a list of ``ScribeTaggedFieldInfo`` (see the class docstring). Never
     throws on malformed input.
     """
     data = bytes(data)
@@ -478,17 +478,17 @@ def scan_tagged_fields(data):
     while offset < len(data):
         remaining = len(data) - offset
         if remaining < 8:
-            out.append(TaggedFieldInfo(len(out), 0, offset, remaining, 0, True, False))
+            out.append(ScribeTaggedFieldInfo(len(out), 0, offset, remaining, 0, True, False))
             break
         tag = int.from_bytes(data[offset:offset + 4], "little")
         length = int.from_bytes(data[offset + 4:offset + 8], "little")
         if tag <= prev:
-            out.append(TaggedFieldInfo(len(out), tag, offset, 8, length, False, True))
+            out.append(ScribeTaggedFieldInfo(len(out), tag, offset, 8, length, False, True))
             break
         if length > remaining - 8:
-            out.append(TaggedFieldInfo(len(out), tag, offset, 8, length, True, False))
+            out.append(ScribeTaggedFieldInfo(len(out), tag, offset, 8, length, True, False))
             break
-        out.append(TaggedFieldInfo(len(out), tag, offset, 8, length, False, False))
+        out.append(ScribeTaggedFieldInfo(len(out), tag, offset, 8, length, False, False))
         offset += 8 + length
         prev = tag
     return out
@@ -561,7 +561,7 @@ class _ChunkReader:
 
     async def _read_exact(self, count, what):
         if not await self._fill_until(count):
-            raise TruncatedInputError(
+            raise ScribeTruncatedInputError(
                 f"Truncated input: {what} ends after {self._buffered} of {count} byte(s)."
             )
         out = self._buf[self._pos:self._pos + count]
@@ -577,7 +577,7 @@ class _ChunkReader:
         if not await self._fill_until(header_size):
             if self._buffered == 0:
                 return None
-            raise TruncatedInputError(
+            raise ScribeTruncatedInputError(
                 f"Truncated input: frame header ends after {self._buffered} byte(s)."
             )
         header = await self._read_exact(header_size, "frame header")
@@ -614,12 +614,12 @@ async def write_message_async(sink, model, value, options=None, framing=None):
 
 
 async def read_message_frame_async(source, options=None, framing=None):
-    """Reads exactly one frame from a chunk source. Throws TruncatedInputError on clean EOF or truncation."""
+    """Reads exactly one frame from a chunk source. Throws ScribeTruncatedInputError on clean EOF or truncation."""
     reader = _ChunkReader(_to_async_iterator(source))
     try:
         frame = await reader.read_frame(_options_max_length(options), _resolve_framing(framing))
         if frame is None:
-            raise TruncatedInputError("Truncated input: stream ended before a frame header.")
+            raise ScribeTruncatedInputError("Truncated input: stream ended before a frame header.")
         return frame
     finally:
         await reader.close()

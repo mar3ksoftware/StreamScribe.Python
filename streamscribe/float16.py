@@ -21,6 +21,11 @@ def float16_to_bits(value):
     """Encodes a number as IEEE-754 binary16 bits (round-to-nearest-even)."""
     if math.isnan(value):
         return 0x7E00
+    if math.isinf(value) or abs(value) > 3.4028234663852886e38:
+        # Beyond float32 range struct.pack("<f", ...) would raise
+        # OverflowError; IEEE semantics saturate to Infinity (as the
+        # exp >= 31 path below does for the in-range overflow band).
+        return (0x8000 if math.copysign(1.0, value) < 0 else 0) | 0x7C00
     bits32 = struct.unpack("<I", struct.pack("<f", value))[0]
     sign = (bits32 >> 16) & 0x8000
     exp = (bits32 >> 23) & 0xFF

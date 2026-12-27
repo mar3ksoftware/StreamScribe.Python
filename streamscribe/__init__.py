@@ -43,7 +43,7 @@ from .chunks import (
     generate_chunks_async_list,
 )
 from .converters import (
-    Crc32Converter,
+    ScribeCrc32Converter,
     crc32_converter,
     register_converter,
     resolve_named_converter,
@@ -57,7 +57,12 @@ from .dataclass_adapter import (
     scribe_model,
     serialize_dataclass,
 )
-from .debug import InspectEntry, baselines_match, dump_baseline, inspect, inspect_entries, verify_baseline
+from .pydantic_adapter import (
+    deserialize_pydantic,
+    scribe_pydantic_model,
+    serialize_pydantic,
+)
+from .debug import ScribeInspectEntry, baselines_match, dump_baseline, inspect, inspect_entries, verify_baseline
 from .decimal import decimal_from_bits, decimal_to_bits, decimal_to_string
 from .errors import (
     DEFAULT_MAX_ARRAY_LENGTH,
@@ -66,14 +71,14 @@ from .errors import (
     PointerOverflowError,
     ScribeFormatError,
     ScribeSerializationError,
-    TruncatedInputError,
+    ScribeTruncatedInputError,
 )
 from .float16 import float16_from_bits, float16_to_bits
 from .framing import (
-    FrameInfo,
-    FramingOptions,
-    TaggedField,
-    TaggedFieldInfo,
+    ScribeFrameInfo,
+    ScribeFramingOptions,
+    ScribeTaggedField,
+    ScribeTaggedFieldInfo,
     TaggedOptions,
     compress_frame_payload,
     decompress_frame_payload,
@@ -115,7 +120,7 @@ from .model import (
 )
 from .options import ResolvedOptions, resolve_options
 from .pointer import IInteractivePointer, InteractivePointer
-from .primitives import DateTimeOffset, default_value_for
+from .primitives import ScribeDateTimeOffset, default_value_for
 from .reader import WireReader
 from .schema import to_csharp, to_dart, to_go, to_go_model, to_json_schema, to_kotlin, to_proto, to_python, to_python_model, to_rust, to_typescript, to_typescript_model
 from .stream import (
@@ -133,7 +138,7 @@ from .text import decode_fixed_text, decode_text, encode_text
 from .types import (
     HOST_ENDIAN,
     CodecContext,
-    Converter,
+    ScribeConverter,
     ConverterContext,
     EnumDef,
     FieldDef,
@@ -151,12 +156,12 @@ from .types import (
 from .unions import deserialize_union, serialize_union
 from .writer import WireWriter
 
-__version__ = "3.3.0"
+__version__ = "3.3.1"
 
 __all__ = [
     # errors & options
     "DEFAULT_MAX_ARRAY_LENGTH", "DEFAULT_MAX_DEPTH",
-    "ScribeFormatError", "ScribeSerializationError", "TruncatedInputError",
+    "ScribeFormatError", "ScribeSerializationError", "ScribeTruncatedInputError",
     "ContextNullError", "PointerOverflowError", "ScribeHandshakeError",
     "ScribeOptions", "ResolvedOptions", "resolve_options",
     # wire primitives
@@ -167,10 +172,10 @@ __all__ = [
     "float16_from_bits", "float16_to_bits",
     "decimal_from_bits", "decimal_to_bits", "decimal_to_string",
     "guid_to_bytes", "guid_from_bytes", "guid_to_uuid",
-    "DateTimeOffset", "default_value_for",
+    "ScribeDateTimeOffset", "default_value_for",
     # models
     "ModelDef", "FieldDef", "TypeOptions", "EnumDef", "UnionDef", "UnionValue",
-    "CodecContext", "ConverterContext", "Converter", "ModelHooks",
+    "CodecContext", "ConverterContext", "ScribeConverter", "ModelHooks",
     "define_model", "serialize", "deserialize", "serialized_size",
     "write_model", "read_model", "write_object", "read_object",
     "serialize_union", "deserialize_union",
@@ -179,13 +184,15 @@ __all__ = [
     # dataclass adapter
     "scribe_model", "scribe_field", "define_union",
     "serialize_dataclass", "deserialize_dataclass", "dict_to_instance",
+    # pydantic adapter
+    "scribe_pydantic_model", "serialize_pydantic", "deserialize_pydantic",
     # layout / schema / debug
     "layout_hash", "fingerprint", "ensure_compatible", "dump_layout",
     "to_json_schema", "to_typescript", "to_python", "to_go", "to_go_model", "to_rust", "to_dart", "to_kotlin", "to_csharp", "to_proto", "to_typescript_model", "to_python_model",
     "dump_baseline", "verify_baseline", "baselines_match", "inspect",
-    "inspect_entries", "InspectEntry",
+    "inspect_entries", "ScribeInspectEntry",
     # converters
-    "crc32_converter", "Crc32Converter",
+    "crc32_converter", "ScribeCrc32Converter",
     "lz4_converter", "make_lz4_converter", "decode_lz4_block", "encode_lz4_block",
     "brotli_converter", "make_brotli_converter", "BrotliCodec", "brotli_available",
     "register_converter", "resolve_named_converter",
@@ -194,11 +201,11 @@ __all__ = [
     "IMutableStream", "IImmutableStream", "IStreamBuilder",
     "create_mutable_stream", "create_immutable_stream", "create_stream_builder",
     # framing
-    "FramingOptions", "TaggedOptions", "FrameInfo", "TaggedFieldInfo",
+    "ScribeFramingOptions", "TaggedOptions", "ScribeFrameInfo", "ScribeTaggedFieldInfo",
     "scan_frames", "scan_tagged_fields",
     "write_message_frame", "read_message_frames",
     "write_tagged", "read_tagged",
-    "TaggedField", "read_all_fields", "write_all_fields",
+    "ScribeTaggedField", "read_all_fields", "write_all_fields",
     "compress_frame_payload", "decompress_frame_payload",
     # json / idl
     "serialize_json", "deserialize_json", "parse_idl",

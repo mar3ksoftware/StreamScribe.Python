@@ -27,6 +27,13 @@ def decimal_from_bits(words):
     lo, mid, hi, flags = (int(w) & 0xFFFFFFFF for w in words)
     mantissa = (hi << 64) | (mid << 32) | lo
     scale = (flags >> 16) & 0xFF
+    # Mirror the .NET decimal constructor's validation (which the .NET
+    # port wraps as ScribeSerializationException): scale must be 0-28 and
+    # the reserved flag bits (0-15 and 24-30) must be zero. Corrupt input
+    # is rejected here instead of producing a Decimal that cannot be
+    # re-encoded.
+    if scale > 28 or flags & 0x7F00FFFF:
+        raise ScribeFormatError("Decimal data is malformed.")
     digits = tuple(int(ch) for ch in str(mantissa))
     return Decimal((1 if flags & 0x80000000 else 0, digits, -scale))
 

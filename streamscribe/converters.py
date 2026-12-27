@@ -2,10 +2,10 @@
 
 from .crc32 import crc32
 from .errors import ScribeFormatError
-from .types import Converter, ConverterContext
+from .types import ScribeConverter, ConverterContext
 
 
-class Crc32Converter(Converter):
+class ScribeCrc32Converter(ScribeConverter):
     """Built-in converter: IEEE CRC32 of all preceding bytes, stored as uint32."""
 
     name = "StreamScribe.Serialization.ScribeCrc32Converter"
@@ -24,7 +24,7 @@ class Crc32Converter(Converter):
 
 
 #: Default CRC32 converter instance.
-crc32_converter = Crc32Converter()
+crc32_converter = ScribeCrc32Converter()
 
 
 # ---------------------------------------------------------------------------
@@ -45,7 +45,7 @@ def register_converter(name, converter, value_type=None):
         raise ScribeFormatError("Inline converter name must not be null, empty or whitespace.")
     if name in _named_converters:
         raise ScribeFormatError(
-            f"Inline converter '{name}' is already registered. Converter names are process-wide; "
+            f"Inline converter '{name}' is already registered. ScribeConverter names are process-wide; "
             "use a unique name (e.g. with a type prefix)."
         )
     _named_converters[name] = (converter, value_type)

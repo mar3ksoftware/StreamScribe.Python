@@ -16,7 +16,7 @@ from streamscribe import (
     PointerOverflowError,
     ScribeFormatError,
     StreamBuilder,
-    TruncatedInputError,
+    ScribeTruncatedInputError,
     WireReader,
     WireWriter,
     baselines_match,
@@ -68,10 +68,10 @@ from streamscribe import (
     read_tagged,
     read_all_fields,
     write_all_fields,
-    TaggedField,
+    ScribeTaggedField,
     compress_frame_payload,
     decompress_frame_payload,
-    FramingOptions,
+    ScribeFramingOptions,
     serialize_json,
     deserialize_json,
     parse_idl,
@@ -107,7 +107,7 @@ from streamscribe import (
 )
 from streamscribe import (
     TaggedOptions,
-    DateTimeOffset,
+    ScribeDateTimeOffset,
     get_bits as _gb,
 )
 
@@ -322,7 +322,7 @@ class WireHelpers(unittest.TestCase):
             "Span": 123456789,
             "Amount": Decimal("123.4500"),
             "Id": uuid.UUID("00112233-4455-6677-8899-aabbccddeeff"),
-            "Offset": DateTimeOffset(638_000_000_000_000_000, -300),
+            "Offset": ScribeDateTimeOffset(638_000_000_000_000_000, -300),
         }
         back = deserialize(model, serialize(model, value))
         self.assertEqual(back, value)
@@ -365,29 +365,29 @@ class WireHelpers(unittest.TestCase):
         self.assertEqual(len(frames), 2)
         self.assertEqual(list(frames[0]), [1, 2, 3])
         self.assertEqual(frames[1].decode(), "second")
-        with self.assertRaises(TruncatedInputError):
+        with self.assertRaises(ScribeTruncatedInputError):
             read_message_frames(bytes([5, 0, 0, 0, 1]))
 
     def test_framing_length_prefix_options(self):
-        from streamscribe import FramingOptions
+        from streamscribe import ScribeFramingOptions
         # U8: one-byte header, sync round-trip (dict form also accepted on read).
         w = WireWriter()
-        write_message_frame(w, bytes([1, 2, 3]), framing=FramingOptions(length_prefix="u8"))
+        write_message_frame(w, bytes([1, 2, 3]), framing=ScribeFramingOptions(length_prefix="u8"))
         self.assertEqual(list(w.to_bytes()), [3, 1, 2, 3])
         frames = read_message_frames(w.to_bytes(), framing={"length_prefix": "u8"})
         self.assertEqual(list(frames[0]), [1, 2, 3])
         with self.assertRaises(ScribeFormatError):
-            write_message_frame(WireWriter(), bytes(300), framing=FramingOptions(length_prefix="u8"))
+            write_message_frame(WireWriter(), bytes(300), framing=ScribeFramingOptions(length_prefix="u8"))
         # U16 big-endian: 300-byte payload (header 0x01 0x2C); 70,000 overflows.
         w16 = WireWriter()
         payload = bytes([7]) * 300
-        write_message_frame(w16, payload, framing=FramingOptions(length_prefix="u16", endian="big"))
+        write_message_frame(w16, payload, framing=ScribeFramingOptions(length_prefix="u16", endian="big"))
         b16 = w16.to_bytes()
         self.assertEqual([b16[0], b16[1]], [0x01, 0x2C])
-        frames16 = read_message_frames(b16, framing=FramingOptions(length_prefix="u16", endian="big"))
+        frames16 = read_message_frames(b16, framing=ScribeFramingOptions(length_prefix="u16", endian="big"))
         self.assertEqual(frames16[0], payload)
         with self.assertRaises(ScribeFormatError):
-            write_message_frame(WireWriter(), bytes(70_000), framing=FramingOptions(length_prefix="u16"))
+            write_message_frame(WireWriter(), bytes(70_000), framing=ScribeFramingOptions(length_prefix="u16"))
 
     def test_tagged_envelopes(self):
         data = write_tagged([(7, bytes([9])), (1, bytes([1, 2]))])
@@ -437,9 +437,9 @@ class WireHelpers(unittest.TestCase):
 
     def test_truncated_input(self):
         b = vector("G1_Primitives.bin")
-        with self.assertRaises(TruncatedInputError):
+        with self.assertRaises(ScribeTruncatedInputError):
             deserialize(GoldenPrimitives, b[:-1])
-        with self.assertRaises(TruncatedInputError):
+        with self.assertRaises(ScribeTruncatedInputError):
             deserialize(GoldenPrimitives, b"")
 
 
@@ -710,7 +710,7 @@ class DirectOperations(unittest.TestCase):
         r3 = WireReader(bytes([9, 8]))
         self.assertEqual(r3.read_into(dest), 2)
         self.assertEqual(bytes(dest[:2]), bytes([9, 8]))
-        with self.assertRaisesRegex(TruncatedInputError, r"Cannot read 2 bytes at position 2 \(got 0\)"):
+        with self.assertRaisesRegex(ScribeTruncatedInputError, r"Cannot read 2 bytes at position 2 \(got 0\)"):
             r3.read_exactly(bytearray(2))
 
         text = b"123456789"
@@ -869,7 +869,7 @@ class AsyncFraming(unittest.TestCase):
             first = await read_message_frame_async(single())
             self.assertGreater(len(first), 0)
 
-            with self.assertRaises(TruncatedInputError):
+            with self.assertRaises(ScribeTruncatedInputError):
                 async for _v in read_messages_async(one_byte(all_bytes[:-2]), GoldenPrimitives):
                     pass
 
@@ -877,8 +877,8 @@ class AsyncFraming(unittest.TestCase):
 
     def test_async_framing_u16_length_prefix(self):
         async def scenario():
-            from streamscribe import FramingOptions
-            framing = FramingOptions(length_prefix="u16", endian="big")
+            from streamscribe import ScribeFramingOptions
+            framing = ScribeFramingOptions(length_prefix="u16", endian="big")
             chunks = []
             def sink(c):
                 chunks.append(bytes(c))
@@ -894,8 +894,8 @@ class AsyncFraming(unittest.TestCase):
 
             async def truncated():
                 yield b"\x01"
-            with self.assertRaises(TruncatedInputError):
-                await read_message_frame_async(truncated(), framing=FramingOptions(length_prefix="u16"))
+            with self.assertRaises(ScribeTruncatedInputError):
+                await read_message_frame_async(truncated(), framing=ScribeFramingOptions(length_prefix="u16"))
 
         run_async(scenario())
 
@@ -948,8 +948,8 @@ class ScannersAndInspectEntries(unittest.TestCase):
         self.assertEqual(cut_header[0].declared_length, 0)
         self.assertEqual(scan_frames(b""), [])
 
-        from streamscribe import FramingOptions
-        be = scan_frames(bytes([0x00, 0x03, 9, 8, 7]), framing=FramingOptions(length_prefix="u16", endian="big"))
+        from streamscribe import ScribeFramingOptions
+        be = scan_frames(bytes([0x00, 0x03, 9, 8, 7]), framing=ScribeFramingOptions(length_prefix="u16", endian="big"))
         self.assertEqual(len(be), 1)
         self.assertEqual(be[0].header_length, 2)
         self.assertEqual(be[0].declared_length, 3)
@@ -1076,8 +1076,8 @@ def test_schema_csharp_proto_mirror_dotnet():
 
 
 def test_robustness_truncations_and_corruptions_stay_typed():
-    from streamscribe.errors import ScribeFormatError, TruncatedInputError
-    allowed = (ScribeFormatError, TruncatedInputError)
+    from streamscribe.errors import ScribeFormatError, ScribeTruncatedInputError
+    allowed = (ScribeFormatError, ScribeTruncatedInputError)
     cases = [
         (GoldenPrimitives, "G1_Primitives.bin"),
         (GoldenCollections, "G2_Collections.bin"),
@@ -1102,7 +1102,7 @@ def test_robustness_truncations_and_corruptions_stay_typed():
 
 class Fix153Features(unittest.TestCase):
     def test_lz4_compressed_frames(self):
-        framing = FramingOptions(compression="lz4")
+        framing = ScribeFramingOptions(compression="lz4")
         payload = b"compressible compressible payload payload"
         writer = WireWriter()
         write_message_frame(writer, payload, framing)
@@ -1200,12 +1200,12 @@ class Fix153Features(unittest.TestCase):
         self.assertEqual([f.tag for f in fields], [1, 2, 9])
         self.assertEqual(fields[0].payload, b"\x0a\x0b")
         rewritten = write_all_fields([
-            TaggedField(1, b"\x0a\x0b"),
-            TaggedField(2, b"\x15"),
-            TaggedField(9, b"\x5a"),
+            ScribeTaggedField(1, b"\x0a\x0b"),
+            ScribeTaggedField(2, b"\x15"),
+            ScribeTaggedField(9, b"\x5a"),
         ])
         self.assertEqual(read_tagged(rewritten)[2], b"\x15")
         with self.assertRaises(ScribeFormatError):
-            write_all_fields([TaggedField(2, b""), TaggedField(1, b"")])
+            write_all_fields([ScribeTaggedField(2, b""), ScribeTaggedField(1, b"")])
         with self.assertRaises(ScribeFormatError):
-            write_all_fields([TaggedField(0, b"")])
+            write_all_fields([ScribeTaggedField(0, b"")])

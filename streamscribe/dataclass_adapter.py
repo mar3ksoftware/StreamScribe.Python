@@ -22,6 +22,7 @@ fully explicit surface (and the one the golden-vector suite exercises).
 
 import dataclasses
 import enum as _enum
+import types as _types
 import typing
 import uuid
 from datetime import datetime
@@ -52,9 +53,12 @@ def define_union(name, cases):
     return UnionDef(name=name, cases=normalized)
 
 
+_UNION_TYPE = getattr(_types, "UnionType", None)  # PEP 604 (Python 3.10+)
+
+
 def _is_optional(ann):
     origin = typing.get_origin(ann)
-    if origin is typing.Union:
+    if origin is typing.Union or (_UNION_TYPE is not None and origin is _UNION_TYPE):
         args = [a for a in typing.get_args(ann) if a is not type(None)]  # noqa: E721
         if len(args) == 1 and len(typing.get_args(ann)) == 2:
             return args[0], True
@@ -103,9 +107,10 @@ def _type_options_from_annotation(ann, md):
     if isinstance(ann, type) and issubclass(ann, _enum.IntEnum):
         return TypeOptions(type="enum", enum_type=_enum_def_from(md, ann)), overrides
 
+    if isinstance(ann, type) and getattr(ann, "__scribe_model__", None) is not None:
+        return TypeOptions(type="model", model=ann.__scribe_model__), overrides
+
     if isinstance(ann, type) and dataclasses.is_dataclass(ann):
-        if getattr(ann, "__scribe_model__", None) is not None:
-            return TypeOptions(type="model", model=ann.__scribe_model__), overrides
         return TypeOptions(type="model", model=_build_model_for_class(ann)), overrides
 
     if explicit:
@@ -140,6 +145,11 @@ def _resolve_string_annotation(ann, md):
     if ann.startswith("Optional[") and ann.endswith("]"):
         inner = ann[len("Optional["):-1].strip()
         return typing.Optional[_resolve_string_annotation(inner, md)]  # type: ignore
+    if " | " in ann:
+        parts = [p.strip() for p in ann.split("|")]
+        non_none = [p for p in parts if p not in ("None", "NoneType")]
+        if len(parts) == 2 and len(non_none) == 1:
+            return typing.Optional[_resolve_string_annotation(non_none[0], md)]  # type: ignore
     return ann
 
 
@@ -149,6 +159,74 @@ def _md_get(md, snake, camel=None):
     if camel and camel in md:
         return md[camel]
     return None
+
+
+def _is_classvar_or_initvar(ann, raw):
+    for cand in (ann, raw):
+        if cand is typing.ClassVar:
+            return True
+        if isinstance(cand, str):
+            if cand.startswith("ClassVar") or cand.startswith("InitVar"):
+                return True
+            continue
+        origin = typing.get_origin(cand)
+        if origin is typing.ClassVar:
+            return True
+        r = repr(cand)
+        if r.startswith("typing.ClassVar") or "InitVar" in r:
+            return True
+    return False
+
+
+def _field_specs(cls):
+    """(name, annotation, metadata, default, default_factory) per member.
+
+    Dataclasses contribute their ``dataclasses.fields()``; plain classes
+    (``@scribe_model`` applied below ``@dataclass``, before the dataclass
+    processing runs) contribute their annotations, with ``scribe_field``
+    Field objects (or plain defaults) read from the class attributes."""
+    if dataclasses.is_dataclass(cls):
+        try:
+            hints = typing.get_type_hints(cls)
+        except Exception:
+            hints = {}
+        return [
+            (f.name, hints.get(f.name, f.type), dict(f.metadata or {}), f.default, f.default_factory)
+            for f in dataclasses.fields(cls)
+        ]
+    try:
+        hints = typing.get_type_hints(cls)
+    except Exception:
+        hints = {}
+    seen = {}
+    order = []
+    for klass in reversed(cls.__mro__[:-1]):
+        anns = klass.__dict__.get("__annotations__")
+        if anns is None:
+            # Python 3.14 (PEP 649): annotations are lazy and only
+            # materialize on attribute access, so __dict__ has no
+            # "__annotations__" entry until the descriptor runs.
+            try:
+                anns = getattr(klass, "__annotations__", {}) or {}
+            except Exception:
+                anns = {}
+        for fname, raw_ann in anns.items():
+            ann = hints.get(fname, raw_ann)
+            if _is_classvar_or_initvar(ann, raw_ann):
+                continue
+            if fname not in seen:
+                order.append(fname)
+            seen[fname] = ann
+    specs = []
+    for fname in order:
+        raw = getattr(cls, fname, dataclasses.MISSING)
+        if isinstance(raw, dataclasses.Field):
+            specs.append((fname, seen[fname], dict(raw.metadata or {}), raw.default, raw.default_factory))
+        elif raw is dataclasses.MISSING:
+            specs.append((fname, seen[fname], {}, dataclasses.MISSING, dataclasses.MISSING))
+        else:
+            specs.append((fname, seen[fname], {}, raw, dataclasses.MISSING))
+    return specs
 
 
 def _build_model_for_class(cls, name=None, default_endian=None, default_length_prefix=None):
@@ -164,14 +242,8 @@ def _build_model_for_class(cls, name=None, default_endian=None, default_length_p
     # Register before recursing so self-referential models terminate.
     _MODEL_BUILDING[key] = defn
     try:
-        try:
-            hints = typing.get_type_hints(cls)
-        except Exception:
-            hints = {}
         fields = []
-        for index, f in enumerate(dataclasses.fields(cls)):
-            md = dict(f.metadata or {})
-            ann = hints.get(f.name, f.type)
+        for index, (fname, ann, md, _default, _factory) in enumerate(_field_specs(cls)):
             type_opts, overrides = _type_options_from_annotation(ann, md)
             element = md.get("element", type_opts.element)
             if isinstance(element, type) or (isinstance(element, str) and element not in ("int32",)):
@@ -193,7 +265,7 @@ def _build_model_for_class(cls, name=None, default_endian=None, default_length_p
                 element=element,
                 converter=md.get("converter"),
                 collection=md.get("collection"),
-                name=f.name,
+                name=fname,
                 order=int(md.get("order", index)),
                 bit_offset=_md_get(md, "bit_offset", "bitOffset"),
                 bit_width=_md_get(md, "bit_width", "bitWidth"),
@@ -214,10 +286,12 @@ def scribe_model(cls=None, *, name=None, default_endian=None, default_length_pre
     ``__scribe_model__``, ``to_bytes()`` and ``from_bytes()``."""
 
     def wrap(target):
-        if not dataclasses.is_dataclass(target):
-            # Forgiving either decorator order: @scribe_model below @dataclass
-            # receives a plain class — make it a dataclass first.
-            target = dataclasses.dataclass(target)
+        # Forgiving either decorator order: @scribe_model below @dataclass
+        # receives a plain class. Do NOT convert it to a dataclass here —
+        # the outer @dataclass(...) must generate __init__/__setattr__
+        # itself (an eager non-frozen conversion would silently lose
+        # frozen/slots/kw_only). _field_specs() reads plain classes from
+        # their annotations until @dataclass runs.
         defn = _build_model_for_class(
             target, name=name, default_endian=default_endian,
             default_length_prefix=default_length_prefix,
@@ -244,27 +318,24 @@ def dict_to_instance(cls, data):
     """Builds a dataclass instance from a decoded dict (nested models converted
     recursively; bypasses ``__init__`` so partial reads still construct)."""
     instance = cls.__new__(cls)
-    hints = {}
-    try:
-        hints = typing.get_type_hints(cls)
-    except Exception:
-        pass
-    for f in dataclasses.fields(cls):
-        value = data.get(f.name) if isinstance(data, dict) else None
+    for fname, ann, _md, default, factory in _field_specs(cls):
+        value = data.get(fname) if isinstance(data, dict) else None
         if value is not None:
-            value = _convert_value(hints.get(f.name, f.type), value)
+            value = _convert_value(ann, value)
         if value is None:
-            if f.default is not dataclasses.MISSING:
-                value = f.default
-            elif f.default_factory is not dataclasses.MISSING:  # type: ignore
-                value = f.default_factory()  # type: ignore
-        object.__setattr__(instance, f.name, value)
+            if default is not dataclasses.MISSING:
+                value = default
+            elif factory is not dataclasses.MISSING:  # type: ignore
+                value = factory()  # type: ignore
+        object.__setattr__(instance, fname, value)
     return instance
 
 
 def _convert_value(ann, value):
     ann_inner, _ = _is_optional(ann)
-    if isinstance(value, dict) and isinstance(ann_inner, type) and dataclasses.is_dataclass(ann_inner):
+    if isinstance(value, dict) and isinstance(ann_inner, type) and (
+        dataclasses.is_dataclass(ann_inner) or getattr(ann_inner, "__scribe_model__", None) is not None
+    ):
         return dict_to_instance(ann_inner, value)
     origin = typing.get_origin(ann_inner)
     if origin in (list, tuple) and isinstance(value, list):

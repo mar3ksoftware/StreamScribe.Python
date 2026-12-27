@@ -99,7 +99,7 @@ def _append_type_schema(t):
 
 
 def _append_member_schema(field):
-    # Converter members are Primitive-kind in .NET: schema follows the member type.
+    # ScribeConverter members are Primitive-kind in .NET: schema follows the member type.
     if (field.converter is not None or field.converter_name is not None) and field.type != "custom":
         stripped = _dc_replace(field, converter=None, converter_name=None)
         return _append_type_schema(stripped)

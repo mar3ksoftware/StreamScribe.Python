@@ -9,7 +9,7 @@ LZ4 blocks (any StreamScribe decoder reads them; output is not required to
 be byte-identical to the .NET encoder's, only decodable)."""
 
 from .errors import ScribeFormatError
-from .types import Converter
+from .types import ScribeConverter
 
 
 def decode_lz4_block(source, expected_length, max_output_length=1_000_000):
@@ -153,7 +153,7 @@ def encode_lz4_block(source):
     return bytes(out)
 
 
-class _Lz4Converter(Converter):
+class _Lz4Converter(ScribeConverter):
     name = "StreamScribe.Serialization.ScribeLz4Converter"
 
     def __init__(self, max_array_length=1_000_000):

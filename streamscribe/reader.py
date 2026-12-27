@@ -1,5 +1,5 @@
 """Sequential reader over a byte array with bounds tracking and length caps
-(WIRE-SPEC sections 2-5, 12). Truncated input throws TruncatedInputError;
+(WIRE-SPEC sections 2-5, 12). Truncated input throws ScribeTruncatedInputError;
 malformed framing throws ScribeFormatError."""
 
 import struct
@@ -12,11 +12,11 @@ from .errors import (
     DEFAULT_MAX_ARRAY_LENGTH,
     PointerOverflowError,
     ScribeFormatError,
-    TruncatedInputError,
+    ScribeTruncatedInputError,
 )
 from .float16 import float16_from_bits
 from .guid import guid_from_bytes, guid_to_uuid
-from .primitives import DateTimeOffset, EPOCH
+from .primitives import ScribeDateTimeOffset, EPOCH
 from .text import decode_text
 from .types import HOST_ENDIAN
 
@@ -67,12 +67,12 @@ class WireReader:
 
     def _need(self, count):
         if count < 0 or self._pos + count > len(self._bytes):
-            raise TruncatedInputError(
+            raise ScribeTruncatedInputError(
                 f"Truncated input: wanted {count} byte(s) at offset {self._pos} (length {len(self._bytes)})."
             )
 
     def skip(self, count):
-        """Advance the cursor by the given number of bytes, raising `TruncatedInputError` past the end."""
+        """Advance the cursor by the given number of bytes, raising `ScribeTruncatedInputError` past the end."""
         self._need(count)
         self._pos += count
 
@@ -116,7 +116,7 @@ class WireReader:
 
     def read_bytes(self, count):
         """Reads exactly ``count`` bytes (a copy) — the ``ReadBytes`` name from .NET.
-        Throws TruncatedInputError when fewer than ``count`` bytes remain, without
+        Throws ScribeTruncatedInputError when fewer than ``count`` bytes remain, without
         advancing the cursor."""
         if not _is_int(count) or count < 0:
             raise ScribeFormatError(f"Amount must be >= 0, got {count}.")
@@ -154,17 +154,17 @@ class WireReader:
         return count
 
     def read_exactly(self, destination):
-        """Fills ``destination`` completely or throws TruncatedInputError."""
+        """Fills ``destination`` completely or throws ScribeTruncatedInputError."""
         read = self.read_into(destination)
         if read < len(destination):
-            raise TruncatedInputError(
+            raise ScribeTruncatedInputError(
                 f"Cannot read {len(destination)} bytes at position {self._pos} (got {read})."
             )
 
     def byte_at(self, index):
         """Byte at an absolute index (the stream indexer in .NET)."""
         if not _is_int(index) or index < 0 or index >= len(self._bytes):
-            raise TruncatedInputError(f"Index {index} is outside the stream (length {len(self._bytes)}).")
+            raise ScribeTruncatedInputError(f"Index {index} is outside the stream (length {len(self._bytes)}).")
         return self._bytes[index]
 
     def to_bytes(self):
@@ -355,8 +355,20 @@ class WireReader:
         return decimal_from_bits(words)
 
     def read_date_time(self, endian="little"):
-        """Unix milliseconds as a timezone-aware UTC ``datetime`` (WIRE-SPEC section 2, DateTime)."""
-        return EPOCH + timedelta(milliseconds=self.read_int64(endian))
+        """Unix milliseconds as a timezone-aware UTC ``datetime`` (WIRE-SPEC section 2, DateTime).
+
+        Milliseconds outside the representable DateTime range
+        (0001-01-01T00:00:00Z .. 9999-12-31T23:59:59.999Z, the range every
+        port can represent) throw :class:`ScribeFormatError` instead of
+        leaking a bare ``OverflowError`` from the datetime arithmetic.
+        """
+        ms = self.read_int64(endian)
+        if ms < -62_135_596_800_000 or ms > 253_402_300_799_999:
+            raise ScribeFormatError(
+                f"datetime milliseconds {ms} are out of the supported range "
+                "(0001-01-01 to 9999-12-31 UTC)."
+            )
+        return EPOCH + timedelta(milliseconds=ms)
 
     def read_date_time_utc(self, endian="little"):
         """Alias for :meth:`read_date_time` (the .NET ``ReadDateTimeUtc`` extension)."""
@@ -370,7 +382,7 @@ class WireReader:
         """Read a datetime-offset value."""
         ticks = self.read_int64(endian)
         offset_minutes = self.read_int16(endian)
-        return DateTimeOffset(ticks, offset_minutes)
+        return ScribeDateTimeOffset(ticks, offset_minutes)
 
     # ---------------------------------------------------------------------
     # Direct-operation helpers (mirrors of the .NET ScribeExtensions surface).

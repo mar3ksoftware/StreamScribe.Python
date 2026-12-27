@@ -6,6 +6,31 @@ is frozen and shared with the .NET implementation (see the
 in the .NET repo); this port never changes it independently. Golden vectors in
 `fixtures/golden/` (copied from the .NET repo) guard byte compatibility.
 
+## 3.3.1
+
+- **Breaking (naming alignment, see `CONVENTIONS.md`):** public types renamed to the canonical cross-language names: `Converter` → `ScribeConverter`, `Crc32Converter` → `ScribeCrc32Converter`, `FrameInfo` → `ScribeFrameInfo`, `FramingOptions` → `ScribeFramingOptions`, `InspectEntry` → `ScribeInspectEntry`, `TaggedField` → `ScribeTaggedField`, `TaggedFieldInfo` → `ScribeTaggedFieldInfo`, `DateTimeOffset` → `ScribeDateTimeOffset`, `TruncatedInputError` → `ScribeTruncatedInputError`. The 3.3.0 names no longer exist; update references.
+
+- Decoder hardening (no wire change): float32/float16 writes now
+  saturate overflow to +/-Infinity instead of raising `OverflowError`
+  (matching .NET/TS cast semantics); reading a `decimal` validates scale
+  (0-28) and reserved flag bits; reading a `datetime` validates the
+  millisecond range — corrupt values throw `ScribeFormatError`
+  ("Decimal data is malformed." / out-of-range message). New
+  cross-language conformance corpus (`fixtures/conformance/corpus.json`,
+  30 cases) with truncation/bit-flip/length-bomb/depth-bomb sweeps and
+  seeded fuzz round-trips in `tests/test_conformance.py` (see
+  `CONFORMANCE.md`).
+- Pydantic adapter (new, optional): `@scribe_pydantic_model` brings the
+  dataclass front-end to pydantic v2 `BaseModel` classes
+  (`streamscribe/pydantic_adapter.py`, `pip install streamscribe[pydantic]`;
+  field options in ``json_schema_extra["streamscribe"]``, instances built
+  via ``model_construct``). Exports: ``scribe_pydantic_model``,
+  ``serialize_pydantic``, ``deserialize_pydantic``.
+- Dataclass adapter, locked in by tests: ``slots=True``, ``frozen=True``
+  and ``kw_only=True`` dataclasses round-trip (construction bypasses
+  ``__init__``); ``ClassVar``/``InitVar`` are not wire members. No runtime
+  change to existing behavior; wire bytes unchanged.
+
 ## 3.3.0
 
 - Frame compression: ``FramingOptions(compression="lz4")`` wraps each frame

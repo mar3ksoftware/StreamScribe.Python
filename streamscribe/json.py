@@ -10,7 +10,7 @@ raise ``ScribeFormatError``.
 Python value shapes follow the library adaptations: ``datetime`` members
 are timezone-aware UTC datetimes, ``guid`` members are ``uuid.UUID``,
 ``decimal`` members are ``decimal.Decimal``, ``timespan`` is int ticks and
-``datetimeoffset`` is :class:`~.primitives.DateTimeOffset`. Decimals cross
+``datetimeoffset`` is :class:`~.primitives.ScribeDateTimeOffset`. Decimals cross
 as JSON numbers (integral values as integers), which is exact in CPython
 for values whose decimal-text round-trips through ``float`` only when the
 JSON number itself is read back as ``Decimal`` from the literal text —
@@ -29,7 +29,7 @@ from decimal import Decimal
 
 from .errors import ScribeFormatError
 from .model import _resolve_model, sort_fields
-from .primitives import DateTimeOffset, EPOCH, default_value_for, get_member, underlying_of
+from .primitives import ScribeDateTimeOffset, EPOCH, default_value_for, get_member, underlying_of
 from .types import field_from_dict, type_options_from_dict, union_from_dict
 from .when import evaluate_when, get_when
 
@@ -172,7 +172,7 @@ def _parse_datetimeoffset(text, label):
         local = moment.replace(tzinfo=None)
     delta = local - _EPOCH_0001
     ticks = (delta.days * 86_400 + delta.seconds) * 10_000_000 + delta.microseconds * 10
-    return DateTimeOffset(ticks, offset_minutes)
+    return ScribeDateTimeOffset(ticks, offset_minutes)
 
 
 def _write_scalar(t, value, label):

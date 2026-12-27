@@ -80,7 +80,7 @@ class ConverterContext:
     options: Any
 
 
-class Converter:
+class ScribeConverter:
     """A member-level converter: it owns the member's bytes completely (section 11).
 
     Subclass or duck-type: implement ``write(writer, value, ctx)`` and
@@ -119,7 +119,7 @@ class TypeOptions:
     #: Element type (for type 'array').
     element: Optional["TypeOptions"] = None
     #: Custom converter (for type 'custom'; also usable on scalar/string/bytes fields).
-    converter: Optional[Converter] = None
+    converter: Optional[ScribeConverter] = None
     #: Collection flavor for layout hashing: 'array' (default) or 'list' (mirrors the
     #: .NET ``List<T>`` plan kind; wire bytes are identical).
     collection: Optional[str] = None

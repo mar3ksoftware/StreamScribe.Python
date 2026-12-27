@@ -28,7 +28,7 @@ CLR_SCALAR = {
     "guid": "System.Guid",
     "datetime": "System.DateTime",
     "timespan": "System.TimeSpan",
-    "datetimeoffset": "System.DateTimeOffset",
+    "datetimeoffset": "System.ScribeDateTimeOffset",
     "decimal": "System.Decimal",
 }
 

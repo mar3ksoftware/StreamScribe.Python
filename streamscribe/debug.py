@@ -11,12 +11,12 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 from .converters import resolve_named_converter
-from .errors import ScribeFormatError, TruncatedInputError
+from .errors import ScribeFormatError, ScribeTruncatedInputError
 from .layout import canonical_when
 from .options import resolve_options
 from .primitives import (
     EPOCH,
-    DateTimeOffset,
+    ScribeDateTimeOffset,
     get_member,
     is_signed_scalar,
     read_primitive,
@@ -348,7 +348,7 @@ def _preview_value(value, hint):
     if isinstance(value, datetime):
         ms = _datetime_ms(value)
         return _truncate_preview(_format_date_time_ticks(ms * TICKS_PER_MS + EPOCH_TICKS_1970))
-    if isinstance(value, DateTimeOffset):
+    if isinstance(value, ScribeDateTimeOffset):
         local = _format_date_time_ticks(value.ticks + value.offset_minutes * 600_000_000)
         sign = "-" if value.offset_minutes < 0 else "+"
         abs_off = abs(value.offset_minutes)
@@ -390,7 +390,7 @@ def _is_scalar_type(type_name):
 
 
 @dataclass
-class InspectEntry:
+class ScribeInspectEntry:
     """One structured row of an inspect walk: a decoded member (or a marker
     for absent/truncated data) with its byte span in the inspected buffer.
 
@@ -435,10 +435,10 @@ class _InspectWalk:
         if self.lines >= MAX_INSPECT_LINES:
             self.capped = True
             self.output += "<... truncated: too many entries>\n"
-            self.entries.append(InspectEntry(-1, -1, "", "truncated: too many entries", None, True))
+            self.entries.append(ScribeInspectEntry(-1, -1, "", "truncated: too many entries", None, True))
             return
         self.lines += 1
-        self.entries.append(InspectEntry(start, end, path, description, preview, False))
+        self.entries.append(ScribeInspectEntry(start, end, path, description, preview, False))
         text = f"{start:04x}..{end:04x}  {path} : {description}"
         if preview is not None:
             text += f" = {preview}"
@@ -454,10 +454,10 @@ class _InspectWalk:
         if self.lines >= MAX_INSPECT_LINES:
             self.capped = True
             self.output += "<... truncated: too many entries>\n"
-            self.entries.append(InspectEntry(-1, -1, "", "truncated: too many entries", None, True))
+            self.entries.append(ScribeInspectEntry(-1, -1, "", "truncated: too many entries", None, True))
             return
         self.lines += 1
-        self.entries.append(InspectEntry(-1, -1, path, note, None, True))
+        self.entries.append(ScribeInspectEntry(-1, -1, path, note, None, True))
         self.output += f"----..----  {path} : <{note}>\n"
 
     def plan(self, plan, path, depth):
@@ -742,7 +742,7 @@ def _inspect_walk(model, data, options=None):
         walk.plan(model, label, 0)
     except _FatalInspectError:
         raise
-    except TruncatedInputError as err:
+    except ScribeTruncatedInputError as err:
         walk.marker(label, "truncated: " + str(err))
         incomplete = True
     except ScribeFormatError as err:
@@ -767,7 +767,7 @@ def inspect(model, data, options=None):
 
 def inspect_entries(model, data, options=None):
     """Decodes ``data`` as ``model`` and returns the structured equivalent of
-    ``inspect``: one ``InspectEntry`` per member, in stream order, with
+    ``inspect``: one ``ScribeInspectEntry`` per member, in stream order, with
     ``offset``/``end_offset`` byte spans (-1 for markers), ``path``,
     ``description``, ``preview`` and ``is_marker``. Text rendering and error
     behavior are identical to ``inspect``."""

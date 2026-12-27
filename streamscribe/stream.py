@@ -14,7 +14,7 @@ from .errors import (
     ContextNullError,
     PointerOverflowError,
     ScribeFormatError,
-    TruncatedInputError,
+    ScribeTruncatedInputError,
 )
 from .reader import WireReader
 from .writer import WireWriter
@@ -22,7 +22,7 @@ from .writer import WireWriter
 
 def _check_byte_index(index, length):
     if not isinstance(index, int) or isinstance(index, bool) or index < 0 or index >= length:
-        raise TruncatedInputError(f"Index {index} is outside the stream (length {length}).")
+        raise ScribeTruncatedInputError(f"Index {index} is outside the stream (length {length}).")
 
 
 def _check_slice(offset, count, length):
@@ -134,11 +134,11 @@ class MutableStream:
         return self.move_to(self._pos + offset)
 
     def skip(self, count):
-        """Skips ``count`` bytes ahead. Raises TruncatedInputError past the end."""
+        """Skips ``count`` bytes ahead. Raises ScribeTruncatedInputError past the end."""
         if not isinstance(count, int) or isinstance(count, bool) or count < 0:
             raise ScribeFormatError(f"Cannot skip a negative number of bytes ({count}).")
         if self._pos + count > self._len:
-            raise TruncatedInputError(
+            raise ScribeTruncatedInputError(
                 f"Truncated input: wanted {count} byte(s) at offset {self._pos} (length {self._len})."
             )
         self._pos += count
@@ -449,7 +449,7 @@ class MutableStream:
         return self._r("read_bytes", count)
 
     def read_bytes_exact(self, count):
-        """Read exactly `count` bytes or raise `TruncatedInputError`."""
+        """Read exactly `count` bytes or raise `ScribeTruncatedInputError`."""
         return self._r("read_bytes_exact", count)
 
     def read_bytes_memory(self, count):
@@ -473,7 +473,7 @@ class MutableStream:
         return self._r("read_into", destination)
 
     def read_exactly(self, destination):
-        """Read exactly the destination buffer's length in bytes, raising `TruncatedInputError` on short input."""
+        """Read exactly the destination buffer's length in bytes, raising `ScribeTruncatedInputError` on short input."""
         self._r("read_exactly", destination)
 
     def read_uint8(self):

@@ -2,6 +2,7 @@
 take an explicit endianness; lengths are byte counts for strings/blobs
 and element counts for collections."""
 
+import math
 import struct
 from datetime import datetime
 
@@ -156,8 +157,19 @@ class WireWriter:
         self._push(v.to_bytes(8, "little" if _is_little(endian) else "big"))
 
     def write_single(self, value, endian="little"):
-        """Write a 32-bit float."""
-        self._push(struct.pack(_fmt(endian, "f"), float(value)))
+        """Write a 32-bit float.
+
+        Overflow (a finite double too large for float32) saturates to
+        +/-Infinity, matching IEEE cast semantics in the .NET/TS ports;
+        ``struct.pack`` would otherwise raise ``OverflowError``.
+        """
+        v = float(value)
+        fmt = _fmt(endian, "f")
+        try:
+            packed = struct.pack(fmt, v)
+        except OverflowError:
+            packed = struct.pack(fmt, math.copysign(math.inf, v))
+        self._push(packed)
 
     def write_double(self, value, endian="little"):
         """Write a 64-bit float."""
@@ -260,7 +272,7 @@ class WireWriter:
 
     def write_date_time_offset(self, value, endian="little"):
         """UTC ticks (int64) + offset minutes (int16), WIRE-SPEC section 2.
-        Accepts a ``DateTimeOffset``, a ``{"ticks":…, "offset_minutes":…}`` dict,
+        Accepts a ``ScribeDateTimeOffset``, a ``{"ticks":…, "offset_minutes":…}`` dict,
         a ``(ticks, offset_minutes)`` tuple, or an aware ``datetime``."""
         if isinstance(value, datetime):
             ticks, offset_minutes = _ticks_from_datetime(value)
