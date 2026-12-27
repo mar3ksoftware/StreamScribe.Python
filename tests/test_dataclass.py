@@ -1,5 +1,6 @@
 """Tests for the @scribe_model dataclass adapter (the [ScribeSerializable] analogue)."""
 
+import sys
 import unittest
 import uuid
 from dataclasses import dataclass, field
@@ -120,6 +121,7 @@ class DataclassAdapterTests(unittest.TestCase):
             serialize_dataclass(OuterFirst(a=3)),
         )
 
+    @unittest.skipUnless(sys.version_info >= (3, 10), "dataclass slots= requires Python 3.10+")
     def test_slots_dataclass(self):
         @dataclass(slots=True)
         @scribe_model
@@ -143,6 +145,7 @@ class DataclassAdapterTests(unittest.TestCase):
         back = deserialize_dataclass(Frozen, serialize_dataclass(value))
         self.assertEqual(back, value)
 
+    @unittest.skipUnless(sys.version_info >= (3, 10), "dataclass kw_only= requires Python 3.10+")
     def test_kw_only_dataclass(self):
         @dataclass(kw_only=True)
         @scribe_model
